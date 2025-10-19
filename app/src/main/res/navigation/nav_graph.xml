@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/permissionFragment">
+
+    <fragment
+        android:id="@+id/detectionFragment"
+        android:name="com.example.camerawasi.views.DetectionFragment"
+        android:label="fragment_detection"
+        tools:layout="@layout/fragment_detection" />
+    <fragment
+        android:id="@+id/permissionFragment"
+        android:name="com.example.camerawasi.views.PermissionFragment"
+        android:label="PermissionFragment" >
+        <action
+            android:id="@+id/action_permissionFragment_to_detectionFragment"
+            app:destination="@id/detectionFragment"
+            app:popUpTo="@id/permissionFragment"
+            app:popUpToInclusive="true"/>
+    </fragment>
+</navigation>

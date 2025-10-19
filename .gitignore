@@ -1,0 +1,13 @@
+# Gradle
+.gradle/
+/build/
+# Android Studio
+.idea/
+*.iml
+/local.properties
+local.properties
+# Local configuration
+.DS_Store
+/captures
+.externalNativeBuild
+.cxx
