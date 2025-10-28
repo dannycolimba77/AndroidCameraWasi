@@ -21,9 +21,16 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.camerawasi.databinding.FragmentDetectionBinding
 import com.example.camerawasi.detection.ObjectDetectorHelper
+import com.example.camerawasi.models.AlertConfig
+import com.example.camerawasi.services.AlertDetectionManager
+import com.example.camerawasi.services.DetectionResult
+import com.example.camerawasi.services.FirebaseAlertService
 import com.example.camerawasi.viewmodel.DetectionViewModel
+import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.launch
 import org.tensorflow.lite.task.vision.detector.Detection
 import java.util.LinkedList
 import java.util.concurrent.ExecutorService
@@ -50,6 +57,11 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
 
     private val viewModel: DetectionViewModel by viewModels()
 
+    // Alert system components
+    private lateinit var alertDetectionManager: AlertDetectionManager
+    private lateinit var firebaseAlertService: FirebaseAlertService
+    private val alertConfig = AlertConfig.personDetection() // Configuration for person detection
+
     override fun onDestroyView() {
         _detectionBinding = null
         super.onDestroyView()
@@ -64,12 +76,33 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        // Initialize Firebase
+        try {
+            FirebaseApp.initializeApp(requireContext())
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase initialization error: ${e.message}")
+        }
+
+        // Initialize object detector
         objectDetectorHelper = ObjectDetectorHelper(
             context = requireContext(),
             objectDetectorListener = this
         )
 
+        // Initialize Firebase alert service
+        firebaseAlertService = FirebaseAlertService(requireContext())
+
+        // Initialize alert detection manager with callback
+        alertDetectionManager = AlertDetectionManager(
+            config = alertConfig,
+            onAlertTriggered = { detectionResult ->
+                handleAlertTriggered(detectionResult)
+            }
+        )
+
         cameraExecutor = Executors.newSingleThreadExecutor()
+
         // Wait for the views to be properly laid out
         detectionBinding.viewFinder.post {
             // Set up the camera and its use cases
@@ -170,6 +203,9 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
         imageHeight: Int,
         imageWidth: Int
     ) {
+        // Process detections for alert system
+        alertDetectionManager.processDetections(results)
+
         activity?.runOnUiThread {
             // Pass necessary information to OverlayView for drawing on the canvas
             _detectionBinding?.let { binding ->
@@ -181,14 +217,123 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
 
                 // Force a redraw
                 binding.overlay.invalidate()
-            }
 
+                // Update detection status UI
+                updateDetectionStatusUI()
+            }
         }
     }
 
     override fun onError(error: String) {
         activity?.runOnUiThread {
             Toast.makeText(requireContext(), error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Handle alert triggered by detection manager
+     */
+    private fun handleAlertTriggered(detectionResult: DetectionResult) {
+        lifecycleScope.launch {
+            try {
+                Log.d(TAG, "Alert triggered! Sending to Firebase...")
+
+                // Check location permission
+                if (!firebaseAlertService.hasLocationPermission()) {
+                    activity?.runOnUiThread {
+                        Toast.makeText(
+                            requireContext(),
+                            "Location permission required to send alerts",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return@launch
+                }
+
+                // Send alert to Firebase
+                val documentId = firebaseAlertService.sendAlert(detectionResult)
+
+                activity?.runOnUiThread {
+                    if (documentId != null) {
+                        Log.d(TAG, "Alert sent successfully! Document ID: $documentId")
+                        showAlertSentNotification(detectionResult)
+                    } else {
+                        Toast.makeText(
+                            requireContext(),
+                            "Failed to send alert to Firebase",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error sending alert: ${e.message}", e)
+                activity?.runOnUiThread {
+                    Toast.makeText(
+                        requireContext(),
+                        "Error: ${e.message}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    /**
+     * Update detection status UI based on current detection state
+     */
+    private fun updateDetectionStatusUI() {
+        _detectionBinding?.let { binding ->
+            val status = alertDetectionManager.getDetectionStatus()
+
+            if (status.isDetecting) {
+                // Update status text
+                binding.detectionStatusText.text = "Detecting ${alertConfig.detectedObject}..."
+
+                // Update progress bar
+                val progress = (status.progress * 100).toInt()
+                binding.detectionProgress.progress = progress
+
+                // Show alert info
+                binding.alertInfoText.visibility = View.VISIBLE
+                binding.alertInfoText.text = "${status.consecutiveFrames}/${alertConfig.framesThreshold} frames " +
+                        "(${String.format("%.1f%%", status.maxConfidence * 100)} confidence)"
+            } else {
+                // Reset UI
+                binding.detectionStatusText.text = "Monitoring..."
+                binding.detectionProgress.progress = 0
+                binding.alertInfoText.visibility = View.GONE
+            }
+        }
+    }
+
+    /**
+     * Show notification when alert is sent
+     */
+    private fun showAlertSentNotification(detectionResult: DetectionResult) {
+        _detectionBinding?.let { binding ->
+            // Update card background to indicate alert sent
+            binding.alertStatusCard.setCardBackgroundColor(
+                ContextCompat.getColor(requireContext(), android.R.color.holo_red_dark)
+            )
+
+            binding.detectionStatusText.text = "ALERT SENT!"
+            binding.alertInfoText.visibility = View.VISIBLE
+            binding.alertInfoText.text = "Alert registered in dashboard\n" +
+                    "${detectionResult.framesDetected} frames detected with " +
+                    "${String.format("%.1f%%", detectionResult.confidence * 100)} confidence"
+
+            Toast.makeText(
+                requireContext(),
+                "Alert sent to Firebase successfully!",
+                Toast.LENGTH_LONG
+            ).show()
+
+            // Reset card color after 3 seconds
+            binding.root.postDelayed({
+                _detectionBinding?.alertStatusCard?.setCardBackgroundColor(
+                    android.graphics.Color.parseColor("#CC000000")
+                )
+            }, 3000)
         }
     }
 }

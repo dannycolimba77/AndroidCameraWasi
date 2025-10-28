@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "19036365685",
+    "project_id": "wasioperator",
+    "storage_bucket": "wasioperator.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:19036365685:android:1a661a842f81537445a93c",
+        "android_client_info": {
+          "package_name": "com.example.camerawasi"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBapgRl1IrtWrcapeD_FGEbOtmPwBcBehc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:19036365685:android:7b7a8a7319a6d0eb45a93c",
+        "android_client_info": {
+          "package_name": "com.example.kuntur_mobile_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBapgRl1IrtWrcapeD_FGEbOtmPwBcBehc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
