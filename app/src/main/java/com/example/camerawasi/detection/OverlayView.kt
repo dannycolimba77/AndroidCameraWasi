@@ -16,12 +16,14 @@ import kotlin.math.max
 
 class OverlayView(context: Context?, attrs: AttributeSet?) : View(context, attrs) {
 
-    private var results: List<Detection> = LinkedList<Detection>()
+    private var personResults: List<Detection> = LinkedList<Detection>()
+    private var objectResults = listOf<BoundingBox>()
     private var boxPaint = Paint()
     private var textBackgroundPaint = Paint()
     private var textPaint = Paint()
 
     private var scaleFactor: Float = 1f
+    private var scaleObjectFactor: Float = 1f
 
     private var bounds = Rect()
 
@@ -30,6 +32,7 @@ class OverlayView(context: Context?, attrs: AttributeSet?) : View(context, attrs
     }
 
     fun clear() {
+        objectResults = listOf()
         textPaint.reset()
         textBackgroundPaint.reset()
         boxPaint.reset()
@@ -53,8 +56,8 @@ class OverlayView(context: Context?, attrs: AttributeSet?) : View(context, attrs
 
     override fun draw(canvas: Canvas) {
         super.draw(canvas)
-
-        for (result in results) {
+        // draw person detection results
+        for (result in personResults) {
             val boundingBox = result.boundingBox
 
             val top = boundingBox.top * scaleFactor
@@ -86,18 +89,48 @@ class OverlayView(context: Context?, attrs: AttributeSet?) : View(context, attrs
             // Draw text for detected object
             canvas.drawText(drawableText, left, top + bounds.height(), textPaint)
         }
+
+        // draw other object detection results
+        objectResults.forEach {
+            //TODO: scale box according to image size
+            val left = it.x1 * width
+            val top = it.y1 * height
+            val right = it.x2 * width
+            val bottom = it.y2 * height
+
+            canvas.drawRect(left, top, right, bottom, boxPaint)
+            val drawableText = it.clsName
+
+            textBackgroundPaint.getTextBounds(drawableText, 0, drawableText.length, bounds)
+            val textWidth = bounds.width()
+            val textHeight = bounds.height()
+            canvas.drawRect(
+                left,
+                top,
+                left + textWidth + BOUNDING_RECT_TEXT_PADDING,
+                top + textHeight + BOUNDING_RECT_TEXT_PADDING,
+                textBackgroundPaint
+            )
+            canvas.drawText(drawableText, left, top + bounds.height(), textPaint)
+        }
     }
 
-    fun setResults(
+    fun setPersonResults(
         detectionResults: MutableList<Detection>,
         imageHeight: Int,
         imageWidth: Int,
     ) {
-        results = detectionResults
+        personResults = detectionResults
 
         // PreviewView is in FILL_START mode. So we need to scale up the bounding box to match with
         // the size that the captured images will be displayed.
         scaleFactor = max(width * 1f / imageWidth, height * 1f / imageHeight)
+    }
+
+    fun setObjectResults(boundingBoxes: List<BoundingBox>) {
+        scaleObjectFactor = max(width * 1f / 640, height * 1f / 480)
+        objectResults = boundingBoxes
+        invalidate()
     }
 
     companion object {

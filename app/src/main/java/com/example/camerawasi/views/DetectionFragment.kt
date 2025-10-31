@@ -2,6 +2,7 @@ package com.example.camerawasi.views
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import androidx.fragment.app.viewModels
 import android.os.Bundle
 import android.util.Log
@@ -10,7 +11,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -22,6 +22,8 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import com.example.camerawasi.databinding.FragmentDetectionBinding
+import com.example.camerawasi.detection.BoundingBox
+import com.example.camerawasi.detection.Detector
 import com.example.camerawasi.detection.ObjectDetectorHelper
 import com.example.camerawasi.viewmodel.DetectionViewModel
 import org.tensorflow.lite.task.vision.detector.Detection
@@ -29,7 +31,7 @@ import java.util.LinkedList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
+class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener, Detector.DetectorListener {
 
     private val TAG = "DetectionFragment"
 
@@ -46,7 +48,8 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
     /** Blocking camera operations are performed using this executor */
     private lateinit var cameraExecutor: ExecutorService
 
-    private lateinit var objectDetectorHelper: ObjectDetectorHelper
+    private lateinit var personDetectorHelper: ObjectDetectorHelper
+    private var objectDetectorHelper: Detector? = null
 
     private val viewModel: DetectionViewModel by viewModels()
 
@@ -64,9 +67,16 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        objectDetectorHelper = ObjectDetectorHelper(
+        personDetectorHelper = ObjectDetectorHelper(
             context = requireContext(),
             objectDetectorListener = this
+        )
+
+        objectDetectorHelper = Detector(
+            context = requireContext(),
+            modelPath = "yolov11n.tflite",
+            labelPath = "obj_labels.txt",
+            detectorListener = this
         )
 
         cameraExecutor = Executors.newSingleThreadExecutor()
@@ -130,7 +140,10 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
                                 Bitmap.Config.ARGB_8888
                             )
                         }
+                        image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
+                        detectPersons(image)
                         detectObjects(image)
+                        //imageProxy.close()
                     }
                 }
 
@@ -149,19 +162,37 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
         }
     }
 
+    private fun detectObjects(image: ImageProxy){
+        val matrix = Matrix().apply {
+            postRotate(image.imageInfo.rotationDegrees.toFloat())
+            /*if (isFrontCamera) {
+                postScale(
+                    -1f,
+                    1f,
+                    imageProxy.width.toFloat(),
+                    imageProxy.height.toFloat()
+                )
+            }*/
+        }
+
+        val rotatedBitmap = Bitmap.createBitmap(
+            bitmapBuffer, 0, 0, bitmapBuffer.width, bitmapBuffer.height,
+            matrix, true
+        )
+        objectDetectorHelper?.detect(rotatedBitmap)
+    }
+
+    private fun detectPersons(image: ImageProxy){
+        // Copy out RGB bits to the shared bitmap buffer
+        //image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
+        val imageRotation = image.imageInfo.rotationDegrees
+        // Pass Bitmap and rotation to the object detector helper for processing and detection
+        personDetectorHelper.detect(bitmapBuffer, imageRotation)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         bindCameraUseCases()
-    }
-
-
-    private fun detectObjects(image: ImageProxy){
-        // Copy out RGB bits to the shared bitmap buffer
-        image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
-
-        val imageRotation = image.imageInfo.rotationDegrees
-        // Pass Bitmap and rotation to the object detector helper for processing and detection
-        objectDetectorHelper.detect(bitmapBuffer, imageRotation)
     }
 
     override fun onResults(
@@ -173,7 +204,7 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
         activity?.runOnUiThread {
             // Pass necessary information to OverlayView for drawing on the canvas
             _detectionBinding?.let { binding ->
-                binding.overlay.setResults(
+                binding.overlay.setPersonResults(
                     results ?: LinkedList<Detection>(),
                     imageHeight,
                     imageWidth
@@ -189,6 +220,24 @@ class DetectionFragment : Fragment(), ObjectDetectorHelper.DetectorListener {
     override fun onError(error: String) {
         activity?.runOnUiThread {
             Toast.makeText(requireContext(), error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onEmptyDetect() {
+        requireActivity().runOnUiThread {
+            detectionBinding.overlay.clear()
+        }
+    }
+
+    override fun onDetectObject(
+        boundingBoxes: List<BoundingBox>,
+        inferenceTime: Long
+    ) {
+        //detectionBinding.inferenceTime.text = "${inferenceTime}ms"
+        Log.d(TAG, "Inference time: $inferenceTime ms")
+        detectionBinding.overlay.apply {
+            setObjectResults(boundingBoxes)
+            invalidate()
         }
     }
 }

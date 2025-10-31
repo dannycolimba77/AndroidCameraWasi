@@ -82,6 +82,7 @@ dependencies {
     implementation("androidx.camera:camera-extensions:${camerax_version}")
 
     // TensorFlow Lite dependencies
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation("org.tensorflow:tensorflow-lite-task-vision:${tensorflow_version}")
     implementation("org.tensorflow:tensorflow-lite-support:${tensorflow_version}")
     implementation("org.tensorflow:tensorflow-lite-metadata:${tensorflow_version}")
