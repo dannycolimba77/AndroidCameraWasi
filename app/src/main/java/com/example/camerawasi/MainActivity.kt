@@ -11,6 +11,10 @@ import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.NavigationUI
 import androidx.navigation.ui.setupActionBarWithNavController
+import com.amplifyframework.AmplifyException
+import com.amplifyframework.auth.cognito.AWSCognitoAuthPlugin
+import com.amplifyframework.core.Amplify
+import com.amplifyframework.storage.s3.AWSS3StoragePlugin
 import com.example.camerawasi.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
@@ -37,8 +41,6 @@ class MainActivity : AppCompatActivity() {
         // Si se desea agregar un ActionBar con soporte de navegación
         //NavigationUI.setupActionBarWithNavController(this, navController)
 
-
-
         /*val dispatcher = onBackPressedDispatcher
 
         // Handle the back button event
@@ -52,6 +54,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dispatcher.addCallback(this, callback)*/
+        // Function to initialize Amplify framework (AWS)
+        /*try {
+            Amplify.addPlugin(AWSCognitoAuthPlugin())
+            Amplify.addPlugin(AWSS3StoragePlugin())
+            Amplify.configure(applicationContext)
+            Log.i("AmplifyInit", "Amplify initialized successfully")
+        } catch (error: AmplifyException) {
+            Log.e("AmplifyInit", "Error initializing Amplify", error)
+        }*/
     }
 
     override fun onSupportNavigateUp(): Boolean {

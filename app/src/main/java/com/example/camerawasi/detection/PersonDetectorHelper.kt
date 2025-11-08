@@ -11,8 +11,8 @@ import org.tensorflow.lite.task.core.BaseOptions
 import org.tensorflow.lite.task.vision.detector.Detection
 import org.tensorflow.lite.task.vision.detector.ObjectDetector
 
-class ObjectDetectorHelper(
-    var threshold: Float = 0.5f,
+class PersonDetectorHelper(
+    var threshold: Float = 0.65f,
     var numThreads: Int = 2,
     var maxResults: Int = 10,
     var currentDelegate: Int = 0,
@@ -64,6 +64,7 @@ class ObjectDetectorHelper(
             when (currentModel) {
                 MODEL_MOBILENETV1 -> "mobilenetv1.tflite"
                 MODEL_EFFICIENTDETV0 -> "efficientdet-lite0.tflite"
+                MODEL_EFFICIENTDETV1 -> "efficientdet-lite1.tflite"
                 else -> "mobilenetv1.tflite"
             }
 
@@ -122,5 +123,6 @@ class ObjectDetectorHelper(
         const val DELEGATE_NNAPI = 2
         const val MODEL_MOBILENETV1 = 0
         const val MODEL_EFFICIENTDETV0 = 1
+        const val MODEL_EFFICIENTDETV1 = 2
     }
 }

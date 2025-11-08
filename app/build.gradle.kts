@@ -1,7 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
-    kotlin("plugin.serialization") version "2.0.21"
+    kotlin("plugin.serialization") version "2.1.0"
     id("androidx.navigation.safeargs.kotlin") version "2.9.5"
 }
 
@@ -31,11 +31,13 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        // Support for Java 8 and Amplify features
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
     }
     kotlinOptions {
-        jvmTarget = "11"
+        jvmTarget = "1.8"
     }
 
     buildFeatures {
@@ -58,6 +60,7 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.3")
 
     val lifecycle_version = "2.9.4"
     val nav_version = "2.9.5"
@@ -86,4 +89,9 @@ dependencies {
     implementation("org.tensorflow:tensorflow-lite-task-vision:${tensorflow_version}")
     implementation("org.tensorflow:tensorflow-lite-support:${tensorflow_version}")
     implementation("org.tensorflow:tensorflow-lite-metadata:${tensorflow_version}")
+
+    //Amplify dependencies
+    implementation("com.amplifyframework:core:2.30.0")
+    implementation("com.amplifyframework:aws-auth-cognito:2.30.0")
+    implementation("com.amplifyframework:aws-storage-s3:2.30.0")
 }

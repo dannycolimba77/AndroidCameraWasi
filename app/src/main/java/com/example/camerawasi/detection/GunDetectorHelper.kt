@@ -16,7 +16,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 
-class Detector(
+class GunDetectorHelper(
     context: Context,
     modelPath: String,
     labelPath: String,
@@ -204,7 +204,7 @@ class Detector(
         private const val INPUT_STANDARD_DEVIATION = 255f
         private val INPUT_IMAGE_TYPE = DataType.FLOAT32
         private val OUTPUT_IMAGE_TYPE = DataType.FLOAT32
-        private const val CONFIDENCE_THRESHOLD = 0.5F
+        private const val CONFIDENCE_THRESHOLD = 0.65F
         private const val IOU_THRESHOLD = 0.5F
     }
 }
