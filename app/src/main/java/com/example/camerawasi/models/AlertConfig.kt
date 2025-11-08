@@ -1,0 +1,63 @@
+package com.example.camerawasi.models
+
+/**
+ * Configuration for alert detection thresholds
+ *
+ * @param detectedObject The object type being detected (e.g., "person", "weapon")
+ * @param framesThreshold Number of consecutive frames needed to trigger alert
+ * @param minConfidence Minimum confidence score (0.0 to 1.0) to count detection
+ * @param cooldownPeriodMs Milliseconds to wait before sending another alert of same type
+ * @param incidentType Type of incident to report to Firebase
+ * @param priority Priority level of the alert
+ * @param description Description to include in the alert
+ */
+data class AlertConfig(
+    val detectedObject: String,
+    val framesThreshold: Int = 15,
+    val minConfidence: Float = 0.6f,
+    val cooldownPeriodMs: Long = 30_000, // 30 seconds
+    val incidentType: IncidentType = IncidentType.SUSPICIOUS,
+    val priority: Priority = Priority.MEDIUM,
+    val description: String = "Continuous detection alert"
+) {
+    companion object {
+        /**
+         * Default configuration for person detection
+         */
+        fun personDetection() = AlertConfig(
+            detectedObject = "person",
+            framesThreshold = 15,
+            minConfidence = 0.6f,
+            cooldownPeriodMs = 30_000,
+            incidentType = IncidentType.SUSPICIOUS,
+            priority = Priority.MEDIUM,
+            description = "Persona detectada continuamente"
+        )
+
+        /**
+         * Configuration for weapon detection (future use)
+         */
+        fun weaponDetection() = AlertConfig(
+            detectedObject = "weapon",
+            framesThreshold = 5,
+            minConfidence = 0.7f,
+            cooldownPeriodMs = 60_000,
+            incidentType = IncidentType.ROBBERY,
+            priority = Priority.HIGH,
+            description = "Arma detectada"
+        )
+
+        /**
+         * Configuration for violence detection (future use)
+         */
+        fun violenceDetection() = AlertConfig(
+            detectedObject = "violence",
+            framesThreshold = 10,
+            minConfidence = 0.65f,
+            cooldownPeriodMs = 45_000,
+            incidentType = IncidentType.DOMESTIC,
+            priority = Priority.HIGH,
+            description = "Acto de violencia detectado"
+        )
+    }
+}

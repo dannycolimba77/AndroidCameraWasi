@@ -1,0 +1,13 @@
+{
+  "type": "other",
+  "priority": "high",
+  "status": "pending",
+  "description": "Botón SOS activado",
+  "location": {
+    "lat": -0.1807,
+    "lng": -78.4678
+  },
+  "reportedBy": "Ana Torres",
+  "userCedula": "1234567890",
+  "reportedAt": "2024-01-15T10:30:00Z"
+}
