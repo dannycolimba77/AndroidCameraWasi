@@ -94,8 +94,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             Log.e(TAG, "Firebase initialization error: ${e.message}")
         }
 
-        // Initialize object detector
-        objectDetectorHelper = ObjectDetectorHelper(
+        // Initialize person detector
+        personDetectorHelper = PersonDetectorHelper(
             context = requireContext(),
             objectDetectorListener = this
         )
