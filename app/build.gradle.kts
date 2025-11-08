@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     kotlin("plugin.serialization") version "2.1.0"
     id("androidx.navigation.safeargs.kotlin") version "2.9.5"
+    id("com.google.gms.google-services") version "4.4.4"
 }
 
 android {
@@ -89,6 +90,17 @@ dependencies {
     implementation("org.tensorflow:tensorflow-lite-task-vision:${tensorflow_version}")
     implementation("org.tensorflow:tensorflow-lite-support:${tensorflow_version}")
     implementation("org.tensorflow:tensorflow-lite-metadata:${tensorflow_version}")
+
+    // Firebase
+    implementation(platform("com.google.firebase:firebase-bom:32.7.0"))
+    implementation("com.google.firebase:firebase-firestore-ktx")
+
+    // Google Play Services Location
+    implementation("com.google.android.gms:play-services-location:21.1.0")
+
+    // Coroutines for Firebase and Play Services
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
 
     //Amplify dependencies
     implementation("com.amplifyframework:core:2.30.0")

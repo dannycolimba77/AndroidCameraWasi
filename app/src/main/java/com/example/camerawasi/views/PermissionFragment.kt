@@ -25,7 +25,9 @@ class PermissionFragment : Fragment() {
 
     private val PERMISSIONS_REQUIRED = arrayOf(
         Manifest.permission.CAMERA,
-        Manifest.permission.RECORD_AUDIO
+        Manifest.permission.RECORD_AUDIO,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION
     )
 
     private val requestMultiplePermissionsLauncher =

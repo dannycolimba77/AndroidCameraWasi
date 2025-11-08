@@ -17,12 +17,55 @@
         android:layout_height="match_parent"
         android:layout_width="match_parent" />
 
-    <TextView
-        android:layout_width="wrap_content"
+    <!-- Alert Status Card -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/alert_status_card"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Detection Fragment"
-        android:textColor="@color/white"
-        android:layout_gravity="top|center"/>
+        android:layout_margin="16dp"
+        android:layout_gravity="bottom"
+        app:cardBackgroundColor="#CC000000"
+        app:cardCornerRadius="12dp"
+        app:cardElevation="8dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:id="@+id/detection_status_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Monitoring..."
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:textStyle="bold"/>
+
+            <ProgressBar
+                android:id="@+id/detection_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="8dp"
+                android:layout_marginTop="8dp"
+                android:max="100"
+                android:progress="0"
+                android:progressTint="@color/bound_box_color"/>
+
+            <TextView
+                android:id="@+id/alert_info_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text=""
+                android:textColor="@color/white"
+                android:textSize="12sp"
+                android:visibility="gone"/>
+
+        </LinearLayout>
+
+    </com.google.android.material.card.MaterialCardView>
 
     <Button
         android:id="@+id/capture_button"
