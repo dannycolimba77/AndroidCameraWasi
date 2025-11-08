@@ -92,6 +92,10 @@ class GunDetectorHelper(
 
         var inferenceTime = SystemClock.uptimeMillis()
 
+        // Store original frame dimensions before resizing
+        val originalWidth = frame.width
+        val originalHeight = frame.height
+
         val resizedBitmap = Bitmap.createScaledBitmap(frame, tensorWidth, tensorHeight, false)
 
         val tensorImage = TensorImage(INPUT_IMAGE_TYPE)
@@ -110,7 +114,13 @@ class GunDetectorHelper(
             return
         }
 
-        detectorListener.onDetectObject(bestBoxes, inferenceTime)
+        // Pass original dimensions, not resized ones
+        detectorListener.onDetectObject(
+            bestBoxes,
+            inferenceTime,
+            originalWidth,
+            originalHeight
+        )
     }
 
     private fun bestBox(array: FloatArray) : List<BoundingBox>? {
@@ -196,7 +206,12 @@ class GunDetectorHelper(
 
     interface DetectorListener {
         fun onEmptyDetect()
-        fun onDetectObject(boundingBoxes: List<BoundingBox>, inferenceTime: Long)
+        fun onDetectObject(
+            boundingBoxes: List<BoundingBox>,
+            inferenceTime: Long,
+            imageWidth: Int,
+            imageHeight: Int
+        )
     }
 
     companion object {

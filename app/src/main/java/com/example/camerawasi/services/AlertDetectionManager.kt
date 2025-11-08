@@ -1,5 +1,6 @@
 package com.example.camerawasi.services
 
+import com.example.camerawasi.detection.BoundingBox
 import com.example.camerawasi.models.AlertConfig
 import org.tensorflow.lite.task.vision.detector.Detection
 
@@ -45,6 +46,34 @@ class AlertDetectionManager(
             ?.filter { it.label == config.detectedObject }
             ?.maxOfOrNull { it.score } ?: 0f
 
+        processDetectionLogic(targetDetected, frameConfidence, now)
+    }
+
+    /**
+     * Process detection results from YOLO/custom models (BoundingBox format)
+     * @param results List of bounding boxes from YOLO detector
+     */
+    fun processYoloDetections(results: List<BoundingBox>?) {
+        val now = System.currentTimeMillis()
+
+        // Check if the target object was detected with sufficient confidence
+        val targetDetected = results?.any { box ->
+            box.clsName.equals(config.detectedObject, ignoreCase = true) &&
+            box.cnf >= config.minConfidence
+        } ?: false
+
+        // Get highest confidence for this frame
+        val frameConfidence = results
+            ?.filter { it.clsName.equals(config.detectedObject, ignoreCase = true) }
+            ?.maxOfOrNull { it.cnf } ?: 0f
+
+        processDetectionLogic(targetDetected, frameConfidence, now)
+    }
+
+    /**
+     * Common logic for processing detections (used by both overloads)
+     */
+    private fun processDetectionLogic(targetDetected: Boolean, frameConfidence: Float, now: Long) {
         if (targetDetected) {
             // Object detected in this frame
             if (!isDetecting) {

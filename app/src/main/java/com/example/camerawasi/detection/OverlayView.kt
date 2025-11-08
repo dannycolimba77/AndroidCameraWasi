@@ -25,6 +25,9 @@ class OverlayView(context: Context?, attrs: AttributeSet?) : View(context, attrs
     private var scaleFactor: Float = 1f
     private var scaleObjectFactor: Float = 1f
 
+    private var objectImageWidth: Int = 0
+    private var objectImageHeight: Int = 0
+
     private var bounds = Rect()
 
     init {
@@ -90,13 +93,14 @@ class OverlayView(context: Context?, attrs: AttributeSet?) : View(context, attrs
             canvas.drawText(drawableText, left, top + bounds.height(), textPaint)
         }
 
-        // draw other object detection results
+        // draw other object detection results (weapons, etc.)
         objectResults.forEach {
-            //TODO: scale box according to image size
-            val left = it.x1 * width
-            val top = it.y1 * height
-            val right = it.x2 * width
-            val bottom = it.y2 * height
+            // Coordinates come normalized (0-1) from YOLO model
+            // Convert to image coordinates then scale to view coordinates
+            val left = it.x1 * objectImageWidth * scaleObjectFactor
+            val top = it.y1 * objectImageHeight * scaleObjectFactor
+            val right = it.x2 * objectImageWidth * scaleObjectFactor
+            val bottom = it.y2 * objectImageHeight * scaleObjectFactor
 
             canvas.drawRect(left, top, right, bottom, boxPaint)
             val drawableText = it.clsName
@@ -127,9 +131,18 @@ class OverlayView(context: Context?, attrs: AttributeSet?) : View(context, attrs
         scaleFactor = max(width * 1f / imageWidth, height * 1f / imageHeight)
     }
 
-    fun setObjectResults(boundingBoxes: List<BoundingBox>) {
-        scaleObjectFactor = max(width * 1f / 640, height * 1f / 480)
+    fun setObjectResults(
+        boundingBoxes: List<BoundingBox>,
+        imageWidth: Int,
+        imageHeight: Int
+    ) {
         objectResults = boundingBoxes
+        objectImageWidth = imageWidth
+        objectImageHeight = imageHeight
+
+        // Calculate scale factor similar to person detection
+        // to properly map normalized coordinates to view size
+        scaleObjectFactor = max(width * 1f / imageWidth, height * 1f / imageHeight)
         invalidate()
     }
 

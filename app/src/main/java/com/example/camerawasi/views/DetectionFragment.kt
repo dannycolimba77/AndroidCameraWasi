@@ -71,9 +71,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
     private val viewModel: DetectionViewModel by viewModels()
 
     // Alert system components
-    private lateinit var alertDetectionManager: AlertDetectionManager
+    private lateinit var personAlertManager: AlertDetectionManager
+    private lateinit var weaponAlertManager: AlertDetectionManager
     private lateinit var firebaseAlertService: FirebaseAlertService
-    private val alertConfig = AlertConfig.personDetection() // Configuration for person detection
+    private val personAlertConfig = AlertConfig.personDetection() // Configuration for person detection
+    private val weaponAlertConfig = AlertConfig.weaponDetection() // Configuration for weapon detection
     private var mediaRecorder: MediaRecorder? = null
     private var recordedFilePath: String? = null
     private val recordHandler = Handler(Looper.getMainLooper())
@@ -103,9 +105,17 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         // Initialize Firebase alert service
         firebaseAlertService = FirebaseAlertService(requireContext())
 
-        // Initialize alert detection manager with callback
-        alertDetectionManager = AlertDetectionManager(
-            config = alertConfig,
+        // Initialize person alert detection manager
+        personAlertManager = AlertDetectionManager(
+            config = personAlertConfig,
+            onAlertTriggered = { detectionResult ->
+                handleAlertTriggered(detectionResult)
+            }
+        )
+
+        // Initialize weapon alert detection manager
+        weaponAlertManager = AlertDetectionManager(
+            config = weaponAlertConfig,
             onAlertTriggered = { detectionResult ->
                 handleAlertTriggered(detectionResult)
             }
@@ -386,8 +396,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         imageHeight: Int,
         imageWidth: Int
     ) {
-        // Process detections for alert system
-        alertDetectionManager.processDetections(results)
+        // Process detections for person alert system
+        personAlertManager.processDetections(results)
 
         activity?.runOnUiThread {
             // Pass necessary information to OverlayView for drawing on the canvas
@@ -466,20 +476,34 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
      */
     private fun updateDetectionStatusUI() {
         _detectionBinding?.let { binding ->
-            val status = alertDetectionManager.getDetectionStatus()
+            val personStatus = personAlertManager.getDetectionStatus()
+            val weaponStatus = weaponAlertManager.getDetectionStatus()
 
-            if (status.isDetecting) {
-                // Update status text
-                binding.detectionStatusText.text = "Detecting ${alertConfig.detectedObject}..."
+            // Prioritize weapon detection in UI (higher priority)
+            if (weaponStatus.isDetecting) {
+                // Update status text for weapon
+                binding.detectionStatusText.text = "⚠️ Detecting ${weaponAlertConfig.detectedObject}..."
 
                 // Update progress bar
-                val progress = (status.progress * 100).toInt()
+                val progress = (weaponStatus.progress * 100).toInt()
                 binding.detectionProgress.progress = progress
 
                 // Show alert info
                 binding.alertInfoText.visibility = View.VISIBLE
-                binding.alertInfoText.text = "${status.consecutiveFrames}/${alertConfig.framesThreshold} frames " +
-                        "(${String.format("%.1f%%", status.maxConfidence * 100)} confidence)"
+                binding.alertInfoText.text = "${weaponStatus.consecutiveFrames}/${weaponAlertConfig.framesThreshold} frames " +
+                        "(${String.format("%.1f%%", weaponStatus.maxConfidence * 100)} confidence)"
+            } else if (personStatus.isDetecting) {
+                // Update status text for person
+                binding.detectionStatusText.text = "Detecting ${personAlertConfig.detectedObject}..."
+
+                // Update progress bar
+                val progress = (personStatus.progress * 100).toInt()
+                binding.detectionProgress.progress = progress
+
+                // Show alert info
+                binding.alertInfoText.visibility = View.VISIBLE
+                binding.alertInfoText.text = "${personStatus.consecutiveFrames}/${personAlertConfig.framesThreshold} frames " +
+                        "(${String.format("%.1f%%", personStatus.maxConfidence * 100)} confidence)"
             } else {
                 // Reset UI
                 binding.detectionStatusText.text = "Monitoring..."
@@ -528,13 +552,25 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
 
     override fun onDetectObject(
         boundingBoxes: List<BoundingBox>,
-        inferenceTime: Long
+        inferenceTime: Long,
+        imageWidth: Int,
+        imageHeight: Int
     ) {
-        //detectionBinding.inferenceTime.text = "${inferenceTime}ms"
-        Log.d(TAG, "Inference time: $inferenceTime ms")
-        detectionBinding.overlay.apply {
-            setObjectResults(boundingBoxes)
-            invalidate()
+        // Process detections for weapon alert system
+        weaponAlertManager.processYoloDetections(boundingBoxes)
+
+        activity?.runOnUiThread {
+            //detectionBinding.inferenceTime.text = "${inferenceTime}ms"
+            Log.d(TAG, "Inference time: $inferenceTime ms")
+            _detectionBinding?.let { binding ->
+                binding.overlay.apply {
+                    setObjectResults(boundingBoxes, imageWidth, imageHeight)
+                    invalidate()
+                }
+
+                // Update detection status UI
+                updateDetectionStatusUI()
+            }
         }
     }
 
