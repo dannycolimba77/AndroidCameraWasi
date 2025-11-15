@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Matrix
-import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import androidx.fragment.app.viewModels
@@ -23,7 +22,6 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
-import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -72,14 +70,19 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
 
     // Alert system components
     private lateinit var personAlertManager: AlertDetectionManager
-    private lateinit var weaponAlertManager: AlertDetectionManager
+    private lateinit var pistolAlertManager: AlertDetectionManager
+    private lateinit var knifeAlertManager: AlertDetectionManager
     private lateinit var firebaseAlertService: FirebaseAlertService
     private val personAlertConfig = AlertConfig.personDetection() // Configuration for person detection
-    private val weaponAlertConfig = AlertConfig.weaponDetection() // Configuration for weapon detection
+    private val pistolAlertConfig = AlertConfig.pistolDetection() // Configuration for pistol detection
+    private val knifeAlertConfig = AlertConfig.knifeDetection() // Configuration for knife detection
     private var mediaRecorder: MediaRecorder? = null
     private var recordedFilePath: String? = null
     private val recordHandler = Handler(Looper.getMainLooper())
     //private var mediaPlayer: MediaPlayer? = null
+
+    private var frameCount = 0
+    private var lastUploadTime = 0L
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _detectionBinding = FragmentDetectionBinding.inflate(inflater, container, false)
@@ -113,9 +116,17 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             }
         )
 
-        // Initialize weapon alert detection manager
-        weaponAlertManager = AlertDetectionManager(
-            config = weaponAlertConfig,
+        // Initialize pistol alert detection manager
+        pistolAlertManager = AlertDetectionManager(
+            config = pistolAlertConfig,
+            onAlertTriggered = { detectionResult ->
+                handleAlertTriggered(detectionResult)
+            }
+        )
+
+        // Initialize knife alert detection manager
+        knifeAlertManager = AlertDetectionManager(
+            config = knifeAlertConfig,
             onAlertTriggered = { detectionResult ->
                 handleAlertTriggered(detectionResult)
             }
@@ -129,6 +140,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         )
 
         cameraExecutor = Executors.newSingleThreadExecutor()
+        viewModel.initServiceB2()
 
         // Wait for the views to be properly laid out
         detectionBinding.previewView.post {
@@ -136,6 +148,25 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             setUpCamera()
         }
         setUpListeners()
+        setUpObservers()
+    }
+
+    /*
+    * Observes when a new incident is active to start the timer for evidence collection
+    * Also get a new upload URL from Backblaze B2 to upload the evidence frames from the incident
+    * */
+    private fun setUpObservers() {
+        viewModel.isIncidentActive.observe(viewLifecycleOwner) { isActive ->
+            if (isActive){
+                timer.start()
+                viewModel.getNewUrlUpload()
+                Toast.makeText(
+                    requireContext(),
+                    "Incident active: Sending evidence frames",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     private fun setUpListeners() {
@@ -150,7 +181,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                     return@setOnClickListener
                 }
                 if(!viewModel.isRecording){
-                    startRecording()
+                    startAudioRecording()
                 }
             }
         }
@@ -168,7 +199,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         }
     }
 
-    private fun startRecording() {
+    private fun startAudioRecording() {
         try {
             val outputDir = requireContext().externalCacheDir
             val file = File.createTempFile("rec_", ".m4a", outputDir)
@@ -184,7 +215,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                 prepare()
                 start()
             }
-            timer.start()
+            //timer.start()
             Toast.makeText(requireContext(), "Recording started", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(requireContext(), "Failed to start recording: ${e.message}", Toast.LENGTH_LONG).show()
@@ -194,10 +225,13 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         }
     }
 
-    val timer = object: CountDownTimer(15000, 1000){
+    val timer = object: CountDownTimer(5000, 1000){
         override fun onFinish() {
             stopRecording()
             //playRecording()
+            viewModel.sendToBackblaze()
+            viewModel.setIncidentActive(false)
+            Log.d(TAG, "Deteniendo grabación y enviando frames")
             if (!recordedFilePath.isNullOrEmpty()) {
                 //sendRecording()
             }
@@ -336,8 +370,29 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                             bitmapBuffer = createBitmap(image.width, image.height)
                         }
                         image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
-                        detectPersons(image)
-                        detectObjects(image)
+
+                        val rotationDegrees = image.imageInfo.rotationDegrees
+                        val finalBitmap = if (rotationDegrees != 0) {
+                            val matrix = Matrix().apply {
+                                postRotate(rotationDegrees.toFloat())
+                            }
+                            Bitmap.createBitmap(
+                                bitmapBuffer, 0, 0, bitmapBuffer.width, bitmapBuffer.height,
+                                matrix, true
+                            )
+                        } else {
+                            bitmapBuffer
+                        }
+
+                        if (viewModel.isIncidentActive.value == true) {
+                            // Send 10 sec of frames to ViewModel for evidence collection
+                            if(shouldUploadFrame()){
+                                viewModel.processEvidenceFrame(finalBitmap)
+                            }
+                        }
+                        // Pass Bitmap and rotation to the object detector helper for processing and detection
+                        personDetectorHelper.detect(bitmapBuffer, rotationDegrees)
+                        gunDetectorHelper?.detect(finalBitmap)
                         //imageProxy.close()
                     }
                 }
@@ -357,32 +412,15 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         }
     }
 
-    private fun detectObjects(image: ImageProxy){
-        val matrix = Matrix().apply {
-            postRotate(image.imageInfo.rotationDegrees.toFloat())
-            /*if (isFrontCamera) {
-                postScale(
-                    -1f,
-                    1f,
-                    imageProxy.width.toFloat(),
-                    imageProxy.height.toFloat()
-                )
-            }*/
+    private fun shouldUploadFrame(): Boolean {
+        val currentTime = System.currentTimeMillis()
+        val frameInterval = 500L // 1000 ms / 2 frames por segundo
+        if (currentTime - lastUploadTime >= frameInterval) {
+            lastUploadTime = currentTime
+            return true
+        } else {
+            return false
         }
-
-        val rotatedBitmap = Bitmap.createBitmap(
-            bitmapBuffer, 0, 0, bitmapBuffer.width, bitmapBuffer.height,
-            matrix, true
-        )
-        gunDetectorHelper?.detect(rotatedBitmap)
-    }
-
-    private fun detectPersons(image: ImageProxy){
-        // Copy out RGB bits to the shared bitmap buffer
-        //image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
-        val imageRotation = image.imageInfo.rotationDegrees
-        // Pass Bitmap and rotation to the object detector helper for processing and detection
-        personDetectorHelper.detect(bitmapBuffer, imageRotation)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -443,8 +481,12 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                     return@launch
                 }
 
-                // Send alert to Firebase
-                val documentId = firebaseAlertService.sendAlert(detectionResult)
+                var documentId: String? = null
+                // Check if the detected object is a pistol or knife to set incident active
+                if (detectionResult.detectedObject == "pistol" || detectionResult.detectedObject == "knife") {
+                    viewModel.setIncidentActive(true)
+                    documentId = firebaseAlertService.sendAlert(detectionResult)
+                }
 
                 activity?.runOnUiThread {
                     if (documentId != null) {
@@ -477,38 +519,40 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
     private fun updateDetectionStatusUI() {
         _detectionBinding?.let { binding ->
             val personStatus = personAlertManager.getDetectionStatus()
-            val weaponStatus = weaponAlertManager.getDetectionStatus()
+            val pistolStatus = pistolAlertManager.getDetectionStatus()
+            val knifeStatus = knifeAlertManager.getDetectionStatus()
 
             // Prioritize weapon detection in UI (higher priority)
-            if (weaponStatus.isDetecting) {
-                // Update status text for weapon
-                binding.detectionStatusText.text = "⚠️ Detecting ${weaponAlertConfig.detectedObject}..."
-
-                // Update progress bar
-                val progress = (weaponStatus.progress * 100).toInt()
-                binding.detectionProgress.progress = progress
-
-                // Show alert info
-                binding.alertInfoText.visibility = View.VISIBLE
-                binding.alertInfoText.text = "${weaponStatus.consecutiveFrames}/${weaponAlertConfig.framesThreshold} frames " +
-                        "(${String.format("%.1f%%", weaponStatus.maxConfidence * 100)} confidence)"
-            } else if (personStatus.isDetecting) {
-                // Update status text for person
-                binding.detectionStatusText.text = "Detecting ${personAlertConfig.detectedObject}..."
-
-                // Update progress bar
-                val progress = (personStatus.progress * 100).toInt()
-                binding.detectionProgress.progress = progress
-
-                // Show alert info
-                binding.alertInfoText.visibility = View.VISIBLE
-                binding.alertInfoText.text = "${personStatus.consecutiveFrames}/${personAlertConfig.framesThreshold} frames " +
-                        "(${String.format("%.1f%%", personStatus.maxConfidence * 100)} confidence)"
-            } else {
-                // Reset UI
-                binding.detectionStatusText.text = "Monitoring..."
-                binding.detectionProgress.progress = 0
-                binding.alertInfoText.visibility = View.GONE
+            when {
+                pistolStatus.isDetecting -> {
+                    binding.detectionStatusText.text = "⚠️ Detecting pistol..."
+                    val progress = (pistolStatus.progress * 100).toInt()
+                    binding.detectionProgress.progress = progress
+                    binding.alertInfoText.visibility = View.VISIBLE
+                    binding.alertInfoText.text = "${pistolStatus.consecutiveFrames}/${pistolAlertConfig.framesThreshold} frames " +
+                            "(${String.format("%.1f%%", pistolStatus.maxConfidence * 100)} confidence)"
+                }
+                knifeStatus.isDetecting -> {
+                    binding.detectionStatusText.text = "⚠️ Detecting knife..."
+                    val progress = (knifeStatus.progress * 100).toInt()
+                    binding.detectionProgress.progress = progress
+                    binding.alertInfoText.visibility = View.VISIBLE
+                    binding.alertInfoText.text = "${knifeStatus.consecutiveFrames}/${knifeAlertConfig.framesThreshold} frames " +
+                            "(${String.format("%.1f%%", knifeStatus.maxConfidence * 100)} confidence)"
+                }
+                /*personStatus.isDetecting -> {
+                    binding.detectionStatusText.text = "Detecting ${personAlertConfig.detectedObject}..."
+                    val progress = (personStatus.progress * 100).toInt()
+                    binding.detectionProgress.progress = progress
+                    binding.alertInfoText.visibility = View.VISIBLE
+                    binding.alertInfoText.text = "${personStatus.consecutiveFrames}/${personAlertConfig.framesThreshold} frames " +
+                            "(${String.format("%.1f%%", personStatus.maxConfidence * 100)} confidence)"
+                }*/
+                else -> {
+                    binding.detectionStatusText.text = "Monitoring..."
+                    binding.detectionProgress.progress = 0
+                    binding.alertInfoText.visibility = View.GONE
+                }
             }
         }
     }
@@ -545,8 +589,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
     }
 
     override fun onEmptyDetect() {
-        requireActivity().runOnUiThread {
-            detectionBinding.overlay.clear()
+        if (isAdded && activity != null) {
+            requireActivity().runOnUiThread {
+                _detectionBinding?.overlay?.clear()
+            }
         }
     }
 
@@ -557,11 +603,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         imageHeight: Int
     ) {
         // Process detections for weapon alert system
-        weaponAlertManager.processYoloDetections(boundingBoxes)
+        pistolAlertManager.processYoloDetections(boundingBoxes.filter { it.clsName == "pistol" })
+        knifeAlertManager.processYoloDetections(boundingBoxes.filter { it.clsName == "knife" })
 
         activity?.runOnUiThread {
             //detectionBinding.inferenceTime.text = "${inferenceTime}ms"
-            Log.d(TAG, "Inference time: $inferenceTime ms")
             _detectionBinding?.let { binding ->
                 binding.overlay.apply {
                     setObjectResults(boundingBoxes, imageWidth, imageHeight)

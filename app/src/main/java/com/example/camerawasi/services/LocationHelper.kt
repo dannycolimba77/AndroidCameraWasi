@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
 import com.example.camerawasi.models.LocationData
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -34,6 +35,7 @@ class LocationHelper(private val context: Context) {
      * Get current location
      * @return LocationData with current coordinates or null if failed
      */
+    @RequiresPermission(allOf = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION])
     suspend fun getCurrentLocation(): LocationData? {
         if (!hasLocationPermission()) {
             throw SecurityException("Location permission not granted")
@@ -64,6 +66,7 @@ class LocationHelper(private val context: Context) {
      * Get last known location (faster but may be outdated)
      * @return LocationData with last known coordinates or null if failed
      */
+    @RequiresPermission(allOf = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION])
     suspend fun getLastKnownLocation(): LocationData? {
         if (!hasLocationPermission()) {
             throw SecurityException("Location permission not granted")
@@ -89,6 +92,7 @@ class LocationHelper(private val context: Context) {
      * Try to get current location, fallback to last known if fails
      * @return LocationData or null if both methods fail
      */
+    @RequiresPermission(allOf = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION])
     suspend fun getLocationWithFallback(): LocationData? {
         return getCurrentLocation() ?: getLastKnownLocation()
     }

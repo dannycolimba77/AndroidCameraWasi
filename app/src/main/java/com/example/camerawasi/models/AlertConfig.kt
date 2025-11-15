@@ -38,14 +38,28 @@ data class AlertConfig(
          * Configuration for weapon detection
          * Note: Detects "pistol" from YOLO model
          */
-        fun weaponDetection() = AlertConfig(
+        fun pistolDetection() = AlertConfig(
             detectedObject = "pistol",
             framesThreshold = 5,
             minConfidence = 0.65f,
             cooldownPeriodMs = 60_000,
             incidentType = IncidentType.ROBBERY,
             priority = Priority.HIGH,
-            description = "Arma detectada"
+            description = "Arma de fuego detectada"
+        )
+
+        /**
+         * Configuration for weapon detection
+         * Note: Detects "knife" from YOLO model
+         */
+        fun knifeDetection() = AlertConfig(
+            detectedObject = "knife",
+            framesThreshold = 5,
+            minConfidence = 0.65f,
+            cooldownPeriodMs = 60_000,
+            incidentType = IncidentType.ROBBERY,
+            priority = Priority.HIGH,
+            description = "Arma blanca detectada"
         )
 
         /**

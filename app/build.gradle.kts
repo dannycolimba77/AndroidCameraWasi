@@ -1,3 +1,8 @@
+import java.util.Properties
+
+val props = Properties().apply {
+    load(rootProject.file("local.properties").inputStream())
+}
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -20,6 +25,10 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Inject API keys and bucket id from local.properties
+        buildConfigField("String", "APP_KEY_ID", "${props.getProperty("BACKBLAZE_APP_KEY_ID")}")
+        buildConfigField("String", "APP_KEY", "${props.getProperty("BACKBLAZE_APP_KEY")}")
+        buildConfigField("String", "BUCKET_ID", "${props.getProperty("BACKBLAZE_BUCKET_ID")}")
     }
 
     buildTypes {
@@ -41,9 +50,26 @@ android {
         jvmTarget = "1.8"
     }
 
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/license.txt",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+                "META-INF/notice.txt",
+                "META-INF/ASL2.0",
+                "META-INF/*.kotlin_module"
+            )
+        }
+    }
+
     buildFeatures {
         viewBinding = true
         mlModelBinding = true
+        buildConfig = true
     }
 }
 
@@ -56,40 +82,38 @@ dependencies {
     implementation(libs.androidx.legacy.support.v4)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.camera.view)
-    //implementation(libs.tensorflow.lite.support)
-    //implementation(libs.tensorflow.lite.metadata)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.3")
 
-    val lifecycle_version = "2.9.4"
-    val nav_version = "2.9.5"
-    val camerax_version = "1.1.0-beta01"
-    val tensorflow_version = "0.4.0"
+    val lifecycleVersion = "2.9.4"
+    val navVersion = "2.9.5"
+    val cameraxVersion = "1.1.0-beta01"
+    val tensorflowVersion = "0.4.0"
 
     // ViewModel
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:${lifecycle_version}")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:${lifecycleVersion}")
     // LiveData
-    implementation("androidx.lifecycle:lifecycle-livedata-ktx:${lifecycle_version}")
+    implementation("androidx.lifecycle:lifecycle-livedata-ktx:${lifecycleVersion}")
     // Views/Fragments navigation
-    implementation("androidx.navigation:navigation-fragment:${nav_version}")
-    implementation("androidx.navigation:navigation-ui:${nav_version}")
+    implementation("androidx.navigation:navigation-fragment:${navVersion}")
+    implementation("androidx.navigation:navigation-ui:${navVersion}")
 
     // CameraX dependencies
-    implementation("androidx.camera:camera-core:${camerax_version}")
-    implementation("androidx.camera:camera-camera2:${camerax_version}")
-    implementation("androidx.camera:camera-lifecycle:${camerax_version}")
-    implementation("androidx.camera:camera-video:${camerax_version}")
+    implementation("androidx.camera:camera-core:${cameraxVersion}")
+    implementation("androidx.camera:camera-camera2:${cameraxVersion}")
+    implementation("androidx.camera:camera-lifecycle:${cameraxVersion}")
+    implementation("androidx.camera:camera-video:${cameraxVersion}")
 
-    implementation("androidx.camera:camera-view:${camerax_version}")
-    implementation("androidx.camera:camera-extensions:${camerax_version}")
+    implementation("androidx.camera:camera-view:${cameraxVersion}")
+    implementation("androidx.camera:camera-extensions:${cameraxVersion}")
 
     // TensorFlow Lite dependencies
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
-    implementation("org.tensorflow:tensorflow-lite-task-vision:${tensorflow_version}")
-    implementation("org.tensorflow:tensorflow-lite-support:${tensorflow_version}")
-    implementation("org.tensorflow:tensorflow-lite-metadata:${tensorflow_version}")
+    implementation("org.tensorflow:tensorflow-lite-task-vision:${tensorflowVersion}")
+    implementation("org.tensorflow:tensorflow-lite-support:${tensorflowVersion}")
+    implementation("org.tensorflow:tensorflow-lite-metadata:${tensorflowVersion}")
 
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:32.7.0"))
@@ -106,4 +130,8 @@ dependencies {
     implementation("com.amplifyframework:core:2.30.0")
     implementation("com.amplifyframework:aws-auth-cognito:2.30.0")
     implementation("com.amplifyframework:aws-storage-s3:2.30.0")
+
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+
 }
