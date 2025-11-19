@@ -45,44 +45,85 @@ import java.util.LinkedList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import androidx.core.graphics.createBitmap
+import com.example.camerawasi.models.video.VideoIncidentManager
+import com.example.camerawasi.services.BackblazeService
+import kotlinx.coroutines.withContext
 
+/**
+ * Main fragment for real-time object detection and incident management.
+ * 
+ * Handles:
+ * - Live camera preview and analysis with CameraX
+ * - Person detection using TensorFlow Lite
+ * - Weapon detection (pistol, knife) using YOLO
+ * - Alert system with Firebase integration
+ * - Video recording and evidence capture
+ * - Upload to Backblaze B2 and AWS S3
+ * 
+ * Detection flow:
+ * 1. Camera captures frames continuously
+ * 2. Frames analyzed by ML models (Person + Weapon detection)
+ * 3. Alert managers track consecutive detections
+ * 4. When threshold reached, triggers alert and evidence capture
+ * 5. Evidence frames and video uploaded to cloud storage
+ */
 class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, GunDetectorHelper.DetectorListener {
 
-    private val TAG = "DetectionFragment"
+    companion object {
+        private const val TAG = "DetectionFragment"
+        private const val FRAME_UPLOAD_INTERVAL = 500L // Frame upload interval in ms (2 fps)
+    }
 
-    //binding
+    // ==================== View Binding ====================
+    
     private var _detectionBinding: FragmentDetectionBinding? = null
     private val detectionBinding get() = _detectionBinding!!
+
+    // ==================== ViewModel ====================
+    
+    private val viewModel: DetectionViewModel by viewModels()
+
+    // ==================== CameraX Components ====================
+    
     private lateinit var bitmapBuffer: Bitmap
 
     private var preview: Preview? = null
     private var imageAnalyzer: ImageAnalysis? = null
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
-
-    /** Blocking camera operations are performed using this executor */
     private lateinit var cameraExecutor: ExecutorService
 
+    // ==================== Detection Helpers ====================
+    
     private lateinit var personDetectorHelper: PersonDetectorHelper
     private var gunDetectorHelper: GunDetectorHelper? = null
 
-    private val viewModel: DetectionViewModel by viewModels()
-
-    // Alert system components
+    // ==================== Alert System ====================
+    
     private lateinit var personAlertManager: AlertDetectionManager
     private lateinit var pistolAlertManager: AlertDetectionManager
     private lateinit var knifeAlertManager: AlertDetectionManager
     private lateinit var firebaseAlertService: FirebaseAlertService
-    private val personAlertConfig = AlertConfig.personDetection() // Configuration for person detection
-    private val pistolAlertConfig = AlertConfig.pistolDetection() // Configuration for pistol detection
-    private val knifeAlertConfig = AlertConfig.knifeDetection() // Configuration for knife detection
+    private val personAlertConfig = AlertConfig.personDetection()
+    private val pistolAlertConfig = AlertConfig.pistolDetection()
+    private val knifeAlertConfig = AlertConfig.knifeDetection()
+
+    // ==================== Audio Recording ====================
+    
     private var mediaRecorder: MediaRecorder? = null
     private var recordedFilePath: String? = null
     private val recordHandler = Handler(Looper.getMainLooper())
-    //private var mediaPlayer: MediaPlayer? = null
 
+    // ==================== Video Recording ====================
+    
+    private var videoIncidentManager: VideoIncidentManager? = null
+
+    // ==================== Frame Processing ====================
+    
     private var frameCount = 0
     private var lastUploadTime = 0L
+
+    // ==================== Lifecycle Methods ====================
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _detectionBinding = FragmentDetectionBinding.inflate(inflater, container, false)
@@ -92,23 +133,49 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        // Initialize Firebase
+        detectionBinding.previewView.post {
+            setUpCamera()
+        }
+        initServices()
+        setUpListeners()
+        setUpObservers()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        bindCameraUseCases()
+    }
+
+    override fun onDestroyView() {
+        _detectionBinding = null
+        super.onDestroyView()
+        cameraExecutor.shutdown()
+        recordHandler.removeCallbacksAndMessages(null)
+        mediaRecorder?.release()
+        mediaRecorder = null
+        videoIncidentManager?.cleanup()
+    }
+
+    // ==================== Initialization ====================
+
+    /**
+     * Initializes all services required for detection and alert system.
+     * Sets up Firebase, detection helpers, alert managers, and video recording.
+     */
+    private fun initServices() {
         try {
             FirebaseApp.initializeApp(requireContext())
         } catch (e: Exception) {
             Log.e(TAG, "Firebase initialization error: ${e.message}")
         }
 
-        // Initialize person detector
         personDetectorHelper = PersonDetectorHelper(
             context = requireContext(),
             objectDetectorListener = this
         )
 
-        // Initialize Firebase alert service
         firebaseAlertService = FirebaseAlertService(requireContext())
 
-        // Initialize person alert detection manager
         personAlertManager = AlertDetectionManager(
             config = personAlertConfig,
             onAlertTriggered = { detectionResult ->
@@ -116,7 +183,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             }
         )
 
-        // Initialize pistol alert detection manager
         pistolAlertManager = AlertDetectionManager(
             config = pistolAlertConfig,
             onAlertTriggered = { detectionResult ->
@@ -124,7 +190,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             }
         )
 
-        // Initialize knife alert detection manager
         knifeAlertManager = AlertDetectionManager(
             config = knifeAlertConfig,
             onAlertTriggered = { detectionResult ->
@@ -142,19 +207,82 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         cameraExecutor = Executors.newSingleThreadExecutor()
         viewModel.initServiceB2()
 
-        // Wait for the views to be properly laid out
-        detectionBinding.previewView.post {
-            // Set up the camera and its use cases
-            setUpCamera()
+        val backblazeService = BackblazeService()
+
+        videoIncidentManager = VideoIncidentManager(
+            context = requireContext(),
+            backblazeService = backblazeService
+        ).apply {
+            onRecordingStopped = { compressedFile ->
+                activity?.runOnUiThread {
+                    lifecycleScope.launch {
+                        val success = saveVideoToGallery(compressedFile)
+                        if (success) {
+                            Toast.makeText(requireContext(), "Video saved to gallery", Toast.LENGTH_LONG).show()
+
+                            lifecycleScope.launch {
+                                try {
+                                    val backblaze = BackblazeService()
+
+                                    val fileId = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        if (!compressedFile.exists()) {
+                                            Log.e(TAG, "File to upload does not exist: ${compressedFile.absolutePath}")
+                                            return@withContext null
+                                        }
+
+                                        val sizeMb = compressedFile.length().toDouble() / (1024.0 * 1024.0)
+                                        Log.d(TAG, "Starting upload. Name: ${compressedFile.name}, Size: ${String.format("%.2f", sizeMb)} MB")
+
+                                        try {
+                                            backblaze.getUploadUrl()
+                                            Log.d(TAG, "Upload URL obtained successfully")
+                                        } catch (e: Exception) {
+                                            Log.e(TAG, "Error obtaining upload URL: ${e.message}", e)
+                                            return@withContext null
+                                        }
+
+                                        try {
+                                            backblaze.uploadVideoFile(compressedFile)
+                                        } catch (e: Exception) {
+                                            Log.e(TAG, "Exception in uploadVideoFile: ${e.message}", e)
+                                            null
+                                        }
+                                    }
+
+                                    if (!fileId.isNullOrBlank()) {
+                                        Log.d(TAG, "Video upload successful. FileId: $fileId")
+                                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            Toast.makeText(requireContext(), "Video uploaded successfully", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        val sizeMb = compressedFile.length().toDouble() / (1024.0 * 1024.0)
+                                        Log.e(TAG, "Failed to upload video - fileId null. Name: ${compressedFile.name}, Size: ${String.format("%.2f", sizeMb)} MB")
+                                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            Toast.makeText(requireContext(), "Error uploading video (check logs)", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Error in upload process: ${e.message}", e)
+                                    activity?.runOnUiThread {
+                                        Toast.makeText(requireContext(), "Upload error: ${e.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+
+                        } else {
+                            Toast.makeText(requireContext(), "Error saving video", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
         }
-        setUpListeners()
-        setUpObservers()
+        viewModel.setVideoIncidentManager(videoIncidentManager!!)
     }
 
-    /*
-    * Observes when a new incident is active to start the timer for evidence collection
-    * Also get a new upload URL from Backblaze B2 to upload the evidence frames from the incident
-    * */
+    /**
+     * Sets up LiveData and Flow observers for ViewModel state changes.
+     * Observes incident activation and video recording state.
+     */
     private fun setUpObservers() {
         viewModel.isIncidentActive.observe(viewLifecycleOwner) { isActive ->
             if (isActive){
@@ -167,38 +295,70 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                 ).show()
             }
         }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewModel.isRecordingVideo.collect { isRecording ->
+                detectionBinding.captureButton.text = if (isRecording) {
+                    "Stop & Save"
+                } else {
+                    "Record"
+                }
+            }
+        }
     }
 
+    /**
+     * Sets up UI component listeners.
+     * Handles capture button for video recording toggle.
+     */
     private fun setUpListeners() {
         detectionBinding.apply {
             captureButton.setOnClickListener {
-                // Calls the function to init a new audio recording over to 10 seconds
-                // Check for audio recording permission
                 if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED
                 ) {
                     Toast.makeText(requireContext(), "Audio permission required", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
+                
+                /* *dlt
                 if(!viewModel.isRecording){
                     startAudioRecording()
+                }*/
+                
+                // *dlt videoIncidentManager?.startSingleRecording()
+                
+                if (!viewModel.isRecordingVideo.value) {
+                    viewModel.startVideoRecording()
+                    Toast.makeText(requireContext(), "Loop recording started", Toast.LENGTH_SHORT).show()
+                } else {
+                    viewModel.stopLoopRecordingAndPersist()
+                    Toast.makeText(requireContext(), "Saving next segment...", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
 
+    // ==================== Audio Recording ====================
+
+    /**
+     * Creates MediaRecorder instance based on Android version.
+     * 
+     * @return MediaRecorder instance configured for the current Android version
+     */
     private fun createMediaRecorder(): MediaRecorder {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // API 31+: usar el Builder recomendado
             MediaRecorder(requireContext())
         } else {
-            // Versiones antiguas: seguir usando el constructor (suprimir advertencia)
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
     }
 
+    /**
+     * Starts audio recording to a temporary file.
+     * Configures AAC audio encoding at 128kbps, 44.1kHz sampling rate.
+     */
     private fun startAudioRecording() {
         try {
             val outputDir = requireContext().externalCacheDir
@@ -207,15 +367,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
 
             mediaRecorder = createMediaRecorder().apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4) // MPEG_4
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setOutputFile(recordedFilePath)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC) // AAC
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setAudioEncodingBitRate(128000)
                 setAudioSamplingRate(44100)
                 prepare()
                 start()
             }
-            //timer.start()
             Toast.makeText(requireContext(), "Recording started", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(requireContext(), "Failed to start recording: ${e.message}", Toast.LENGTH_LONG).show()
@@ -225,37 +384,40 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         }
     }
 
-    val timer = object: CountDownTimer(5000, 1000){
-        override fun onFinish() {
-            stopRecording()
-            //playRecording()
-            viewModel.sendToBackblaze()
-            viewModel.setIncidentActive(false)
-            Log.d(TAG, "Deteniendo grabación y enviando frames")
-            if (!recordedFilePath.isNullOrEmpty()) {
-                //sendRecording()
+    /**
+     * Stops audio recording and releases MediaRecorder resources.
+     */
+    private fun stopRecording() {
+        try {
+            mediaRecorder?.apply {
+                stop()
+                release()
             }
+            Toast.makeText(requireContext(), "Recording saved: $recordedFilePath", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "Failed to stop recording: ${e.message}", Toast.LENGTH_LONG).show()
+        } finally {
+            mediaRecorder = null
+            viewModel.isRecording = false
         }
-
-        override fun onTick(millisUntilFinished: Long) {}
     }
 
+    /**
+     * Uploads recorded audio file to AWS S3 and observes upload status.
+     */
     private fun sendRecording() {
-        Toast.makeText(requireContext(), "Enviando grabación: $recordedFilePath", Toast.LENGTH_SHORT).show()
+        Toast.makeText(requireContext(), "Sending recording: $recordedFilePath", Toast.LENGTH_SHORT).show()
         viewModel.uploadAudioToS3(recordedFilePath!!)
         viewModel.uploadStatus.observe(viewLifecycleOwner) { status ->
             when {
                 status == "UPLOADING" -> {
                     Toast.makeText(requireContext(), "Uploading audio...", Toast.LENGTH_SHORT).show()
-                    // bloquear UI si es necesario
                 }
                 status == "SUCCESS" -> {
                     Toast.makeText(requireContext(), "Upload successful", Toast.LENGTH_SHORT).show()
-                    // desbloquear UI, actualizar estado local, etc.
                 }
                 status.startsWith("ERROR") -> {
                     Toast.makeText(requireContext(), "Upload error: ${status.removePrefix("ERROR: ")}", Toast.LENGTH_LONG).show()
-                    // manejar error
                 }
                 status == "FILE_NOT_FOUND" -> {
                     Toast.makeText(requireContext(), "File not found for upload", Toast.LENGTH_SHORT).show()
@@ -264,14 +426,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         }
     }
 
-    /*private fun playRecording() {
+    /* *dlt - Audio playback functionality
+    private fun playRecording() {
         if (recordedFilePath.isNullOrEmpty()) {
             Toast.makeText(requireContext(), "No hay audio grabado", Toast.LENGTH_SHORT).show()
             return
         }
 
         try {
-            // Liberar el reproductor anterior si existe
             mediaPlayer?.release()
 
             mediaPlayer = MediaPlayer().apply {
@@ -279,7 +441,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                 prepare()
                 start()
 
-                // Listener para cuando termine de reproducirse
                 setOnCompletionListener {
                     Toast.makeText(requireContext(), "Reproducción finalizada", Toast.LENGTH_SHORT).show()
                     it.release()
@@ -303,130 +464,133 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             release()
         }
         mediaPlayer = null
-    }*/
+    }
+    */
 
-    private fun stopRecording() {
-        try {
-            mediaRecorder?.apply {
-                stop()
-                release()
+    /**
+     * Timer for evidence frame collection during incidents.
+     * Runs for 5 seconds, then stops recording and sends frames to Backblaze.
+     */
+    val timer = object: CountDownTimer(5000, 1000){
+        override fun onFinish() {
+            stopRecording()
+            viewModel.sendToBackblaze()
+            viewModel.setIncidentActive(false)
+            Log.d(TAG, "Stopping recording and sending frames")
+            if (!recordedFilePath.isNullOrEmpty()) {
+                // *dlt sendRecording()
             }
-            Toast.makeText(requireContext(), "Recording saved: $recordedFilePath", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(requireContext(), "Failed to stop recording: ${e.message}", Toast.LENGTH_LONG).show()
-        } finally {
-            mediaRecorder = null
-            viewModel.isRecording = false
         }
+
+        override fun onTick(millisUntilFinished: Long) {}
     }
 
+    // ==================== Camera Setup ====================
+
+    /**
+     * Initializes camera provider and binds camera use cases.
+     */
     private fun setUpCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(requireContext())
         cameraProviderFuture.addListener({
-            // Camera provider is now guaranteed to be available
             cameraProvider = cameraProviderFuture.get()
-
-            // Build and bind the camera use cases
             bindCameraUseCases()
         }, ContextCompat.getMainExecutor(requireContext()))
     }
 
+    /**
+     * Binds camera use cases (Preview, ImageAnalysis, VideoCapture) to lifecycle.
+     * Configures 4:3 aspect ratio for optimal ML model performance.
+     */
     private fun bindCameraUseCases() {
-        // CameraProvider
         val cameraProvider =
             cameraProvider ?: throw IllegalStateException("Camera initialization failed.")
 
-        // CameraSelector - makes assumption that we're only using the back camera
         val cameraSelector =
             CameraSelector.Builder().requireLensFacing(CameraSelector.LENS_FACING_BACK).build()
 
         val resolutionSelector = ResolutionSelector.Builder()
-            // Define la estrategia de relación de aspecto. Queremos 4:3.
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             .build()
 
-        // Preview. Only using the 4:3 ratio because this is the closest to our models
-        preview =
-            Preview.Builder()
-                .setResolutionSelector(resolutionSelector)
-                //.setTargetRotation(detectionBinding.viewFinder.display.rotation)
-                .build()
+        preview = Preview.Builder()
+            .setResolutionSelector(resolutionSelector)
+            // *dlt .setTargetRotation(detectionBinding.viewFinder.display.rotation)
+            .build()
 
+        val videoCapture = videoIncidentManager?.setupVideoCapture()
 
-        imageAnalyzer =
-            ImageAnalysis.Builder()
-                //.setTargetAspectRatio(AspectRatio.RATIO_4_3)
-                //.setTargetRotation(detectionBinding.viewFinder.display.rotation)
-                .setResolutionSelector(resolutionSelector)
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setOutputImageFormat(OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                .build()
-                // The analyzer can then be assigned to the instance
-                .also {
-                    it.setAnalyzer(cameraExecutor) { image ->
-                        if (!::bitmapBuffer.isInitialized) {
-                            // The image rotation and RGB image buffer are initialized only once
-                            // the analyzer has started running
-                            bitmapBuffer = createBitmap(image.width, image.height)
-                        }
-                        image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
-
-                        val rotationDegrees = image.imageInfo.rotationDegrees
-                        val finalBitmap = if (rotationDegrees != 0) {
-                            val matrix = Matrix().apply {
-                                postRotate(rotationDegrees.toFloat())
-                            }
-                            Bitmap.createBitmap(
-                                bitmapBuffer, 0, 0, bitmapBuffer.width, bitmapBuffer.height,
-                                matrix, true
-                            )
-                        } else {
-                            bitmapBuffer
-                        }
-
-                        if (viewModel.isIncidentActive.value == true) {
-                            // Send 10 sec of frames to ViewModel for evidence collection
-                            if(shouldUploadFrame()){
-                                viewModel.processEvidenceFrame(finalBitmap)
-                            }
-                        }
-                        // Pass Bitmap and rotation to the object detector helper for processing and detection
-                        personDetectorHelper.detect(bitmapBuffer, rotationDegrees)
-                        gunDetectorHelper?.detect(finalBitmap)
-                        //imageProxy.close()
+        imageAnalyzer = ImageAnalysis.Builder()
+            // *dlt .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+            // *dlt .setTargetRotation(detectionBinding.viewFinder.display.rotation)
+            .setResolutionSelector(resolutionSelector)
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setOutputImageFormat(OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .build()
+            .also {
+                it.setAnalyzer(cameraExecutor) { image ->
+                    if (!::bitmapBuffer.isInitialized) {
+                        bitmapBuffer = createBitmap(image.width, image.height)
                     }
-                }
+                    image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
 
-        // Must unbind the use-cases before rebinding them
+                    val rotationDegrees = image.imageInfo.rotationDegrees
+                    val finalBitmap = if (rotationDegrees != 0) {
+                        val matrix = Matrix().apply {
+                            postRotate(rotationDegrees.toFloat())
+                        }
+                        Bitmap.createBitmap(
+                            bitmapBuffer, 0, 0, bitmapBuffer.width, bitmapBuffer.height,
+                            matrix, true
+                        )
+                    } else {
+                        bitmapBuffer
+                    }
+
+                    if (viewModel.isIncidentActive.value == true) {
+                        if(shouldUploadFrame()){
+                            viewModel.processEvidenceFrame(finalBitmap)
+                        }
+                    }
+                    
+                    personDetectorHelper.detect(bitmapBuffer, rotationDegrees)
+                    gunDetectorHelper?.detect(finalBitmap)
+                }
+            }
+
         cameraProvider.unbindAll()
 
         try {
-            // A variable number of use-cases can be passed here -
-            // camera provides access to CameraControl & CameraInfo
-            camera = cameraProvider.bindToLifecycle(this, cameraSelector, preview, imageAnalyzer)
+            camera = cameraProvider.bindToLifecycle(
+                this,
+                cameraSelector,
+                preview,
+                imageAnalyzer,
+                videoCapture
+            )
 
-            // Attach the viewfinder's surface provider to preview use case
             preview?.setSurfaceProvider(detectionBinding.previewView.surfaceProvider)
         } catch (exc: Exception) {
             Log.e(TAG, "Use case binding failed", exc)
         }
     }
 
+    /**
+     * Determines if current frame should be uploaded based on time interval.
+     * Limits frame uploads to 2 fps to reduce bandwidth usage.
+     * 
+     * @return true if frame should be uploaded, false otherwise
+     */
     private fun shouldUploadFrame(): Boolean {
         val currentTime = System.currentTimeMillis()
-        val frameInterval = 500L // 1000 ms / 2 frames por segundo
-        if (currentTime - lastUploadTime >= frameInterval) {
+        if (currentTime - lastUploadTime >= FRAME_UPLOAD_INTERVAL) {
             lastUploadTime = currentTime
             return true
-        } else {
-            return false
         }
+        return false
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        bindCameraUseCases()
-    }
+    // ==================== Detection Callbacks ====================
 
     override fun onResults(
         results: MutableList<Detection>?,
@@ -522,7 +686,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             val pistolStatus = pistolAlertManager.getDetectionStatus()
             val knifeStatus = knifeAlertManager.getDetectionStatus()
 
-            // Prioritize weapon detection in UI (higher priority)
             when {
                 pistolStatus.isDetecting -> {
                     binding.detectionStatusText.text = "⚠️ Detecting pistol..."
@@ -540,14 +703,16 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                     binding.alertInfoText.text = "${knifeStatus.consecutiveFrames}/${knifeAlertConfig.framesThreshold} frames " +
                             "(${String.format("%.1f%%", knifeStatus.maxConfidence * 100)} confidence)"
                 }
-                /*personStatus.isDetecting -> {
+                /* *dlt - Person detection UI
+                personStatus.isDetecting -> {
                     binding.detectionStatusText.text = "Detecting ${personAlertConfig.detectedObject}..."
                     val progress = (personStatus.progress * 100).toInt()
                     binding.detectionProgress.progress = progress
                     binding.alertInfoText.visibility = View.VISIBLE
                     binding.alertInfoText.text = "${personStatus.consecutiveFrames}/${personAlertConfig.framesThreshold} frames " +
                             "(${String.format("%.1f%%", personStatus.maxConfidence * 100)} confidence)"
-                }*/
+                }
+                */
                 else -> {
                     binding.detectionStatusText.text = "Monitoring..."
                     binding.detectionProgress.progress = 0
@@ -558,11 +723,13 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
     }
 
     /**
-     * Show notification when alert is sent
+     * Shows notification when alert is successfully sent to Firebase.
+     * Temporarily changes card background color to indicate alert status.
+     * 
+     * @param detectionResult detection result with confidence and frame count
      */
     private fun showAlertSentNotification(detectionResult: DetectionResult) {
         _detectionBinding?.let { binding ->
-            // Update card background to indicate alert sent
             binding.alertStatusCard.setCardBackgroundColor(
                 ContextCompat.getColor(requireContext(), android.R.color.holo_red_dark)
             )
@@ -579,7 +746,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                 Toast.LENGTH_LONG
             ).show()
 
-            // Reset card color after 3 seconds
             binding.root.postDelayed({
                 _detectionBinding?.alertStatusCard?.setCardBackgroundColor(
                     android.graphics.Color.parseColor("#CC000000")
@@ -618,15 +784,5 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                 updateDetectionStatusUI()
             }
         }
-    }
-
-    override fun onDestroyView() {
-        _detectionBinding = null
-        super.onDestroyView()
-        // Shut down our background executor
-        cameraExecutor.shutdown()
-        recordHandler.removeCallbacksAndMessages(null)
-        mediaRecorder?.release()
-        mediaRecorder = null
     }
 }

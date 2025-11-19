@@ -91,6 +91,7 @@ dependencies {
     val navVersion = "2.9.5"
     val cameraxVersion = "1.1.0-beta01"
     val tensorflowVersion = "0.4.0"
+    val media3Version = "1.8.0"
 
     // ViewModel
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:${lifecycleVersion}")
@@ -133,5 +134,8 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+
+    implementation("androidx.media3:media3-transformer:${media3Version}")
+    implementation("androidx.media3:media3-effect:${media3Version}")
 
 }
