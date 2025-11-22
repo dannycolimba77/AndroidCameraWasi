@@ -56,7 +56,7 @@ class VideoIncidentManager(
     companion object {
         private const val TAG = "VideoIncidentManager"
         private const val PRE_INCIDENT_DURATION = 15_000L  // 15s
-        private const val POST_INCIDENT_DURATION = 15_000L // 15s
+        private const val POST_INCIDENT_DURATION = 20_000L // 15s
     }
 
     /** Instancia de VideoCapture de CameraX */

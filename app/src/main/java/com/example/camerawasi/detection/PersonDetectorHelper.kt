@@ -12,7 +12,7 @@ import org.tensorflow.lite.task.vision.detector.Detection
 import org.tensorflow.lite.task.vision.detector.ObjectDetector
 
 class PersonDetectorHelper(
-    var threshold: Float = 0.65f,
+    var threshold: Float = 0.70f,
     var numThreads: Int = 2,
     var maxResults: Int = 10,
     var currentDelegate: Int = 0,

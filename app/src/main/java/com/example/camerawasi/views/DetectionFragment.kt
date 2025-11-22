@@ -18,6 +18,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -30,7 +31,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.camerawasi.databinding.FragmentDetectionBinding
 import com.example.camerawasi.detection.BoundingBox
-import com.example.camerawasi.detection.GunDetectorHelper
+import com.example.camerawasi.detection.BaseDetectorHelper
 import com.example.camerawasi.detection.PersonDetectorHelper
 import com.example.camerawasi.models.AlertConfig
 import com.example.camerawasi.services.AlertDetectionManager
@@ -67,7 +68,7 @@ import kotlinx.coroutines.withContext
  * 4. When threshold reached, triggers alert and evidence capture
  * 5. Evidence frames and video uploaded to cloud storage
  */
-class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, GunDetectorHelper.DetectorListener {
+class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
 
     companion object {
         private const val TAG = "DetectionFragment"
@@ -92,11 +93,71 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private lateinit var cameraExecutor: ExecutorService
+    private var cameraBound = false
 
     // ==================== Detection Helpers ====================
     
     private lateinit var personDetectorHelper: PersonDetectorHelper
-    private var gunDetectorHelper: GunDetectorHelper? = null
+    private var weaponDetectorHelper: BaseDetectorHelper? = null
+    private var violenceDetectorHelper: BaseDetectorHelper? = null
+
+    private val detectorListener = object : BaseDetectorHelper.DetectorListener {
+        override fun onEmpty(detectorType: BaseDetectorHelper.DetectorType) {
+            if (isAdded && activity != null) {
+                requireActivity().runOnUiThread {
+                    _detectionBinding?.overlay?.clear()
+                }
+            }
+        }
+
+        override fun onDetect(
+            boundingBoxes: List<BoundingBox>,
+            inferenceTime: Long,
+            imageWidth: Int,
+            imageHeight: Int,
+            detectorType: BaseDetectorHelper.DetectorType
+        ) {
+            when (detectorType) {
+                BaseDetectorHelper.DetectorType.WEAPON -> handleWeaponDetections(boundingBoxes, inferenceTime, imageWidth, imageHeight)
+                BaseDetectorHelper.DetectorType.VIOLENCE -> handleViolenceDetections(boundingBoxes, inferenceTime, imageWidth, imageHeight)
+                else -> {}
+            }
+        }
+    }
+
+    private fun handleWeaponDetections(boxes: List<BoundingBox>, inferenceTime: Long, w: Int, h: Int) {
+        pistolAlertManager.processYoloDetections(boxes.filter { it.clsName == "pistol" })
+        knifeAlertManager.processYoloDetections(boxes.filter { it.clsName == "knife" })
+
+        activity?.runOnUiThread {
+            //detectionBinding.inferenceTime.text = "${inferenceTime}ms"
+            _detectionBinding?.let { binding ->
+                binding.overlay.apply {
+                    setObjectResults(boxes, w, h)
+                    invalidate()
+                }
+
+                // Update detection status UI
+                updateDetectionStatusUI()
+            }
+        }
+    }
+
+    private fun handleViolenceDetections(boxes: List<BoundingBox>, inferenceTime: Long, w: Int, h: Int) {
+        activity?.runOnUiThread {
+            _detectionBinding?.let { binding ->
+                binding.overlay.apply {
+                    val boxesToDraw = boxes.filter { it.clsName != "non_violence" }
+                    if (boxesToDraw.isNotEmpty()) {
+                        setObjectResults(boxesToDraw, w, h)
+                    }
+                    invalidate()
+                }
+                // Update detection status UI
+                updateDetectionStatusUI()
+            }
+        }
+    }
 
     // ==================== Alert System ====================
     
@@ -130,6 +191,27 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         return detectionBinding.root
     }
 
+    // ==================== Permission Manager ====================
+
+    private val permissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val audioGranted = results[Manifest.permission.RECORD_AUDIO] == true
+        val cameraGranted = results[Manifest.permission.CAMERA] == true
+
+        if (audioGranted && cameraGranted) {
+            Toast.makeText(requireContext(), "Permisos concedidos", Toast.LENGTH_SHORT).show()
+        } else {
+            if (!audioGranted) {
+                Toast.makeText(requireContext(), "Audio permission required", Toast.LENGTH_SHORT).show()
+            }
+            if (!cameraGranted) {
+                Toast.makeText(requireContext(), "Camera permission required", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
@@ -154,6 +236,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
         mediaRecorder?.release()
         mediaRecorder = null
         videoIncidentManager?.cleanup()
+        cameraBound = false
     }
 
     // ==================== Initialization ====================
@@ -197,11 +280,20 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             }
         )
 
-        gunDetectorHelper = GunDetectorHelper(
+        weaponDetectorHelper = BaseDetectorHelper(
             context = requireContext(),
-            modelPath = "yolov11n.tflite",
-            labelPath = "obj_labels.txt",
-            detectorListener = this
+            modelPath = "weapon-model.tflite",
+            labelPath = "weapons_labels.txt",
+            detectorType =  BaseDetectorHelper.DetectorType.WEAPON,
+            detectorListener = detectorListener
+        )
+
+        violenceDetectorHelper = BaseDetectorHelper(
+            context = requireContext(),
+            modelPath = "violencev4.tflite",
+            labelPath = "violence_labels.txt",
+            detectorType =  BaseDetectorHelper.DetectorType.VIOLENCE,
+            detectorListener = detectorListener
         )
 
         cameraExecutor = Executors.newSingleThreadExecutor()
@@ -313,12 +405,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
     private fun setUpListeners() {
         detectionBinding.apply {
             captureButton.setOnClickListener {
-                if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.RECORD_AUDIO)
-                    != PackageManager.PERMISSION_GRANTED
-                ) {
-                    Toast.makeText(requireContext(), "Audio permission required", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
+                if (!hasAudioAndCameraPermissions()) return@setOnClickListener
                 
                 /* *dlt
                 if(!viewModel.isRecording){
@@ -326,20 +413,44 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                 }*/
                 
                 // *dlt videoIncidentManager?.startSingleRecording()
-                
-                if (!viewModel.isRecordingVideo.value) {
-                    viewModel.startVideoRecording()
-                    Toast.makeText(requireContext(), "Loop recording started", Toast.LENGTH_SHORT).show()
-                } else {
-                    viewModel.stopLoopRecordingAndPersist()
-                    Toast.makeText(requireContext(), "Saving next segment...", Toast.LENGTH_SHORT).show()
-                }
             }
         }
     }
 
+    private fun hasAudioAndCameraPermissions(): Boolean {
+        val ctx = requireContext()
+        val audioGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val cameraGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
-    // ==================== Audio Recording ====================
+        if (audioGranted && cameraGranted) return true
+
+        val toRequest = mutableListOf<String>()
+        if (!audioGranted) toRequest.add(Manifest.permission.RECORD_AUDIO)
+        if (!cameraGranted) toRequest.add(Manifest.permission.CAMERA)
+        permissionsLauncher.launch(toRequest.toTypedArray())
+
+        return false
+    }
+
+    private fun tryStartVideoRecording() {
+        if (videoIncidentManager == null) {
+            Log.d(TAG, "videoIncidentManager not ready yet")
+            return
+        }
+        if (!hasAudioAndCameraPermissions()) {
+            Log.d(TAG, "Missing audio/camera permissions; request launched")
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                viewModel.startVideoRecording()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error starting video recording: ${e.message}", e)
+            }
+        }
+    }
+
+        // ==================== Audio Recording ====================
 
     /**
      * Creates MediaRecorder instance based on Android version.
@@ -554,7 +665,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                     }
                     
                     personDetectorHelper.detect(bitmapBuffer, rotationDegrees)
-                    gunDetectorHelper?.detect(finalBitmap)
+                    weaponDetectorHelper?.detect(finalBitmap)
+                    violenceDetectorHelper?.detect(finalBitmap)
                 }
             }
 
@@ -570,6 +682,13 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
             )
 
             preview?.setSurfaceProvider(detectionBinding.previewView.surfaceProvider)
+
+            if (!cameraBound) {
+                cameraBound = true
+                tryStartVideoRecording()
+            } else {
+                Log.d(TAG, "Camera already bound; skipping tryStartVideoRecording()")
+            }
         } catch (exc: Exception) {
             Log.e(TAG, "Use case binding failed", exc)
         }
@@ -649,7 +768,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                 // Check if the detected object is a pistol or knife to set incident active
                 if (detectionResult.detectedObject == "pistol" || detectionResult.detectedObject == "knife") {
                     viewModel.setIncidentActive(true)
+                    viewModel.stopLoopRecordingAndPersist()
                     documentId = firebaseAlertService.sendAlert(detectionResult)
+                    Log.d(TAG, "Incidencia detectada")
                 }
 
                 activity?.runOnUiThread {
@@ -657,11 +778,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                         Log.d(TAG, "Alert sent successfully! Document ID: $documentId")
                         showAlertSentNotification(detectionResult)
                     } else {
-                        Toast.makeText(
-                            requireContext(),
-                            "Failed to send alert to Firebase",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Log.e(TAG,"Failed to send alert to Firebase")
                     }
                 }
             } catch (e: Exception) {
@@ -751,38 +868,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Gun
                     android.graphics.Color.parseColor("#CC000000")
                 )
             }, 3000)
-        }
-    }
-
-    override fun onEmptyDetect() {
-        if (isAdded && activity != null) {
-            requireActivity().runOnUiThread {
-                _detectionBinding?.overlay?.clear()
-            }
-        }
-    }
-
-    override fun onDetectObject(
-        boundingBoxes: List<BoundingBox>,
-        inferenceTime: Long,
-        imageWidth: Int,
-        imageHeight: Int
-    ) {
-        // Process detections for weapon alert system
-        pistolAlertManager.processYoloDetections(boundingBoxes.filter { it.clsName == "pistol" })
-        knifeAlertManager.processYoloDetections(boundingBoxes.filter { it.clsName == "knife" })
-
-        activity?.runOnUiThread {
-            //detectionBinding.inferenceTime.text = "${inferenceTime}ms"
-            _detectionBinding?.let { binding ->
-                binding.overlay.apply {
-                    setObjectResults(boundingBoxes, imageWidth, imageHeight)
-                    invalidate()
-                }
-
-                // Update detection status UI
-                updateDetectionStatusUI()
-            }
         }
     }
 }

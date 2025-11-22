@@ -16,10 +16,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 
-class GunDetectorHelper(
+class BaseDetectorHelper(
     context: Context,
     modelPath: String,
     labelPath: String,
+    private val detectorType: DetectorType,
     private val detectorListener: DetectorListener,
 ) {
 
@@ -110,16 +111,17 @@ class GunDetectorHelper(
         inferenceTime = SystemClock.uptimeMillis() - inferenceTime
 
         if (bestBoxes == null) {
-            detectorListener.onEmptyDetect()
+            detectorListener.onEmpty(detectorType)
             return
         }
 
         // Pass original dimensions, not resized ones
-        detectorListener.onDetectObject(
+        detectorListener.onDetect(
             bestBoxes,
             inferenceTime,
             originalWidth,
-            originalHeight
+            originalHeight,
+            detectorType
         )
     }
 
@@ -205,12 +207,13 @@ class GunDetectorHelper(
     }
 
     interface DetectorListener {
-        fun onEmptyDetect()
-        fun onDetectObject(
+        fun onEmpty(detectorType: DetectorType)
+        fun onDetect(
             boundingBoxes: List<BoundingBox>,
             inferenceTime: Long,
             imageWidth: Int,
-            imageHeight: Int
+            imageHeight: Int,
+            detectorType: DetectorType
         )
     }
 
@@ -221,5 +224,11 @@ class GunDetectorHelper(
         private val OUTPUT_IMAGE_TYPE = DataType.FLOAT32
         private const val CONFIDENCE_THRESHOLD = 0.65F
         private const val IOU_THRESHOLD = 0.5F
+    }
+
+    enum class DetectorType {
+        WEAPON,
+        VIOLENCE,
+        OTHER
     }
 }

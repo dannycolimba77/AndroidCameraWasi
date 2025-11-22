@@ -13,8 +13,8 @@ package com.example.camerawasi.models
  */
 data class AlertConfig(
     val detectedObject: String,
-    val framesThreshold: Int = 15,
-    val minConfidence: Float = 0.6f,
+    val framesThreshold: Int = 20,
+    val minConfidence: Float = 0.65f,
     val cooldownPeriodMs: Long = 30_000, // 30 seconds
     val incidentType: IncidentType = IncidentType.SUSPICIOUS,
     val priority: Priority = Priority.MEDIUM,
@@ -40,7 +40,7 @@ data class AlertConfig(
          */
         fun pistolDetection() = AlertConfig(
             detectedObject = "pistol",
-            framesThreshold = 5,
+            framesThreshold = 6,
             minConfidence = 0.65f,
             cooldownPeriodMs = 60_000,
             incidentType = IncidentType.ROBBERY,
@@ -54,7 +54,7 @@ data class AlertConfig(
          */
         fun knifeDetection() = AlertConfig(
             detectedObject = "knife",
-            framesThreshold = 5,
+            framesThreshold = 6,
             minConfidence = 0.65f,
             cooldownPeriodMs = 60_000,
             incidentType = IncidentType.ROBBERY,
