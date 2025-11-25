@@ -30,9 +30,9 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.camerawasi.databinding.FragmentDetectionBinding
-import com.example.camerawasi.detection.BoundingBox
-import com.example.camerawasi.detection.BaseDetectorHelper
-import com.example.camerawasi.detection.PersonDetectorHelper
+import com.example.camerawasi.detection.`object`.BoundingBox
+import com.example.camerawasi.detection.`object`.BaseDetectorHelper
+import com.example.camerawasi.detection.`object`.PersonDetectorHelper
 import com.example.camerawasi.models.AlertConfig
 import com.example.camerawasi.services.AlertDetectionManager
 import com.example.camerawasi.services.DetectionResult
@@ -49,6 +49,22 @@ import androidx.core.graphics.createBitmap
 import com.example.camerawasi.models.video.VideoIncidentManager
 import com.example.camerawasi.services.BackblazeService
 import kotlinx.coroutines.withContext
+import com.example.camerawasi.detection.pose.GraphicOverlay
+import com.example.camerawasi.detection.pose.TranslatedPoseGraphic
+import com.example.camerawasi.detection.pose.classification.PoseClassifierProcessor
+import android.graphics.Rect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.camerawasi.detection.pose.utils.ScopedExecutor
+import com.example.camerawasi.detection.pose.utils.VisionImageProcessor
+import com.google.android.gms.tasks.TaskExecutors
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.pose.Pose
+import com.google.mlkit.vision.pose.PoseDetection
+import com.google.mlkit.vision.pose.PoseDetector
+import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
+import kotlinx.coroutines.flow.filter
+import java.util.concurrent.Executor
 
 /**
  * Main fragment for real-time object detection and incident management.
@@ -94,6 +110,18 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
     private var cameraProvider: ProcessCameraProvider? = null
     private lateinit var cameraExecutor: ExecutorService
     private var cameraBound = false
+    private var frameRotation: Int = 0
+
+    // ==================== Pose Configuration ====================
+
+    private lateinit var poseDetector: PoseDetector
+    private var imageProcessor: VisionImageProcessor? = null
+    private var _graphicPoseOverlay: GraphicOverlay? = null
+    private var needUpdateGraphicOverlayImageSourceInfo = false
+    class PoseWithClassification(val pose: Pose, val classificationResult: List<String>)
+    private lateinit var poseClassifierProcessor: PoseClassifierProcessor
+    private val detectPoseExecutor: Executor = Executors.newSingleThreadExecutor()
+    private val detectionUIExecutor = ScopedExecutor(TaskExecutors.MAIN_THREAD)
 
     // ==================== Detection Helpers ====================
     
@@ -369,6 +397,15 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
             }
         }
         viewModel.setVideoIncidentManager(videoIncidentManager!!)
+
+        _graphicPoseOverlay = detectionBinding.graphicOverlay
+
+        val options = PoseDetectorOptions.Builder()
+            .setDetectorMode(PoseDetectorOptions.STREAM_MODE)
+            .setPreferredHardwareConfigs(PoseDetectorOptions.CPU)
+            .build()
+
+        poseDetector = PoseDetection.getClient(options)
     }
 
     /**
@@ -387,12 +424,22 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
                 ).show()
             }
         }
+        viewModel.handsUpAlert.observe(viewLifecycleOwner) { isHandsUpDetected ->
+            if (isHandsUpDetected) {
+                Toast.makeText(requireContext(), "🚨🚨🚨🚨🚨 ALERTA DE ROBO: Gesto de manos arriba detectado",Toast.LENGTH_SHORT).show()
+                // Aquí puedes agregar notificación visual, sonido, etc.
+
+                // Opcional: limpiar alerta después de procesarla
+                viewModel.clearHandsUpAlert()
+            }
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.isRecordingVideo.collect { isRecording ->
-                detectionBinding.captureButton.text = if (isRecording) {
-                    "Stop & Save"
-                } else {
-                    "Record"
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.personCrops
+                        .filter { it.isNotEmpty() }
+                        .collect(::onPersonCropsReady)
                 }
             }
         }
@@ -642,13 +689,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
                 it.setAnalyzer(cameraExecutor) { image ->
                     if (!::bitmapBuffer.isInitialized) {
                         bitmapBuffer = createBitmap(image.width, image.height)
+                        _graphicPoseOverlay!!.setImageSourceInfo(image.height, image.width, false)
+                        frameRotation = image.imageInfo.rotationDegrees
                     }
                     image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
 
-                    val rotationDegrees = image.imageInfo.rotationDegrees
-                    val finalBitmap = if (rotationDegrees != 0) {
+                    val finalBitmap = if (frameRotation != 0) {
                         val matrix = Matrix().apply {
-                            postRotate(rotationDegrees.toFloat())
+                            postRotate(frameRotation.toFloat())
                         }
                         Bitmap.createBitmap(
                             bitmapBuffer, 0, 0, bitmapBuffer.width, bitmapBuffer.height,
@@ -658,15 +706,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
                         bitmapBuffer
                     }
 
+                    personDetectorHelper.detect(bitmapBuffer, frameRotation, finalBitmap)
+                    weaponDetectorHelper?.detect(finalBitmap)
+                    violenceDetectorHelper?.detect(finalBitmap)
                     if (viewModel.isIncidentActive.value == true) {
                         if(shouldUploadFrame()){
                             viewModel.processEvidenceFrame(finalBitmap)
                         }
                     }
-                    
-                    personDetectorHelper.detect(bitmapBuffer, rotationDegrees)
-                    weaponDetectorHelper?.detect(finalBitmap)
-                    violenceDetectorHelper?.detect(finalBitmap)
                 }
             }
 
@@ -713,13 +760,18 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
 
     override fun onResults(
         results: MutableList<Detection>?,
+        image: Bitmap,
         inferenceTime: Long,
         imageHeight: Int,
         imageWidth: Int
     ) {
         // Process detections for person alert system
-        personAlertManager.processDetections(results)
-
+        //dlt personAlertManager.processDetections(results)
+        if (results != null) {
+            if(results.isNotEmpty()){
+                viewModel.cropPersonDetectionImage(image, results)
+            }
+        }
         activity?.runOnUiThread {
             // Pass necessary information to OverlayView for drawing on the canvas
             _detectionBinding?.let { binding ->
@@ -741,6 +793,52 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
     override fun onError(error: String) {
         activity?.runOnUiThread {
             Toast.makeText(requireContext(), error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Recibe los bitmaps recortados de cada persona detectada.
+     * Posterior se integra la lógica de detección de poses sobre cada bitmap.
+     */
+    private fun onPersonCropsReady(crops: List<Pair<Bitmap, Rect>>) {
+        if (crops.isEmpty()) return
+        _graphicPoseOverlay?.clear()
+        val totalCrops = crops.size
+        var processedCount = 0
+
+        for ((personBitmap, personRect) in crops) {
+            val image = InputImage.fromBitmap(personBitmap, 0)
+
+            poseDetector.process(image)
+                .addOnSuccessListener(detectionUIExecutor) { pose ->
+                    processedCount++
+                    _graphicPoseOverlay?.add(
+                        TranslatedPoseGraphic(
+                            overlay = _graphicPoseOverlay!!,
+                            pose = pose,
+                            offsetX = personRect.left.toFloat(),
+                            offsetY = personRect.top.toFloat(),
+                            imageWidth = personBitmap.width,
+                            imageHeight = personBitmap.height
+                        )
+                    )
+
+                    // Detectar gesto de manos arriba
+                    //viewModel.detectHandsUp(pose)
+
+                    // Invalidar solo cuando todas las poses estén procesadas
+                    if (processedCount == totalCrops) {
+                        _graphicPoseOverlay?.postInvalidate()
+                    }
+                }
+                .addOnFailureListener { e ->
+                    processedCount++
+                    Log.e(TAG, "Error detecting pose", e)
+
+                    if (processedCount == totalCrops) {
+                        _graphicPoseOverlay?.postInvalidate()
+                    }
+                }
         }
     }
 

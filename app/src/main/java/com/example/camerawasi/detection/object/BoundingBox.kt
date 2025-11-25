@@ -1,4 +1,4 @@
-package com.example.camerawasi.detection
+package com.example.camerawasi.detection.`object`
 
 data class BoundingBox(
     val x1: Float,

@@ -1,4 +1,4 @@
-package com.example.camerawasi.detection
+package com.example.camerawasi.detection.`object`
 
 import android.content.Context
 import android.graphics.Canvas

@@ -1,6 +1,6 @@
 package com.example.camerawasi.services
 
-import com.example.camerawasi.detection.BoundingBox
+import com.example.camerawasi.detection.`object`.BoundingBox
 import com.example.camerawasi.models.AlertConfig
 import org.tensorflow.lite.task.vision.detector.Detection
 

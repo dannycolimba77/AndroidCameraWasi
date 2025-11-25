@@ -12,10 +12,19 @@
         android:layout_height="match_parent"
         app:scaleType="fillStart"/>
 
-    <com.example.camerawasi.detection.OverlayView
+
+    <com.example.camerawasi.detection.pose.GraphicOverlay
+        android:id="@+id/graphic_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        />
+
+    <com.example.camerawasi.detection.object.OverlayView
         android:id="@+id/overlay"
         android:layout_height="match_parent"
         android:layout_width="match_parent" />
+
+
 
     <!-- Bottom container for button and status card -->
     <LinearLayout

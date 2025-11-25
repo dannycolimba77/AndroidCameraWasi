@@ -1,4 +1,4 @@
-package com.example.camerawasi.detection
+package com.example.camerawasi.detection.`object`
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,9 +12,9 @@ import org.tensorflow.lite.task.vision.detector.Detection
 import org.tensorflow.lite.task.vision.detector.ObjectDetector
 
 class PersonDetectorHelper(
-    var threshold: Float = 0.70f,
+    var threshold: Float = 0.75f,
     var numThreads: Int = 2,
-    var maxResults: Int = 10,
+    var maxResults: Int = 3,
     var currentDelegate: Int = 0,
     var currentModel: Int = 0,
     val context: Context,
@@ -79,7 +79,7 @@ class PersonDetectorHelper(
         }
     }
 
-    fun detect(image: Bitmap, imageRotation: Int) {
+    fun detect(image: Bitmap, imageRotation: Int, rotatedBitmap: Bitmap) {
         if (objectDetector == null) {
             setupObjectDetector()
         }
@@ -103,6 +103,7 @@ class PersonDetectorHelper(
         inferenceTime = SystemClock.uptimeMillis() - inferenceTime
         objectDetectorListener?.onResults(
             results,
+            rotatedBitmap,
             inferenceTime,
             tensorImage.height,
             tensorImage.width)
@@ -112,6 +113,7 @@ class PersonDetectorHelper(
         fun onError(error: String)
         fun onResults(
             results: MutableList<Detection>?,
+            image: Bitmap,
             inferenceTime: Long,
             imageHeight: Int,
             imageWidth: Int

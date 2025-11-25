@@ -135,7 +135,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
+    // Media3 for video compression
     implementation("androidx.media3:media3-transformer:${media3Version}")
     implementation("androidx.media3:media3-effect:${media3Version}")
-
+    // MLKit Pose Detection
+    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
 }
