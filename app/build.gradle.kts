@@ -117,11 +117,11 @@ dependencies {
     implementation("org.tensorflow:tensorflow-lite-metadata:${tensorflowVersion}")
 
     // Firebase
-    implementation(platform("com.google.firebase:firebase-bom:32.7.0"))
-    implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation(platform("com.google.firebase:firebase-bom:34.6.0"))
+    implementation("com.google.firebase:firebase-firestore")
 
     // Google Play Services Location
-    implementation("com.google.android.gms:play-services-location:21.1.0")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 
     // Coroutines for Firebase and Play Services
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")

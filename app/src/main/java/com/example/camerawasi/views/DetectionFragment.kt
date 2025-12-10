@@ -42,7 +42,6 @@ import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.launch
 import org.tensorflow.lite.task.vision.detector.Detection
 import java.io.File
-import java.util.LinkedList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import androidx.core.graphics.createBitmap
@@ -63,6 +62,7 @@ import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.PoseDetector
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 import java.util.concurrent.Executor
 
@@ -119,9 +119,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
     private var _graphicPoseOverlay: GraphicOverlay? = null
     private var needUpdateGraphicOverlayImageSourceInfo = false
     class PoseWithClassification(val pose: Pose, val classificationResult: List<String>)
-    private lateinit var poseClassifierProcessor: PoseClassifierProcessor
-    private val detectPoseExecutor: Executor = Executors.newSingleThreadExecutor()
+    private var poseClassifierProcessor: PoseClassifierProcessor? = null
+    private val classificationPoseExecutor: Executor = Executors.newSingleThreadExecutor()
     private val detectionUIExecutor = ScopedExecutor(TaskExecutors.MAIN_THREAD)
+    private var poseInferenceTime = 0.0
 
     // ==================== Detection Helpers ====================
     
@@ -154,7 +155,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
     }
 
     private fun handleWeaponDetections(boxes: List<BoundingBox>, inferenceTime: Long, w: Int, h: Int) {
-        pistolAlertManager.processYoloDetections(boxes.filter { it.clsName == "pistol" })
+        pistolAlertManager.processYoloDetections(boxes.filter { it.clsName == "gun" })
         knifeAlertManager.processYoloDetections(boxes.filter { it.clsName == "knife" })
 
         activity?.runOnUiThread {
@@ -192,10 +193,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
     private lateinit var personAlertManager: AlertDetectionManager
     private lateinit var pistolAlertManager: AlertDetectionManager
     private lateinit var knifeAlertManager: AlertDetectionManager
+    private lateinit var handsUpAlertManager: AlertDetectionManager
+    private lateinit var aimAlertManager: AlertDetectionManager
     private lateinit var firebaseAlertService: FirebaseAlertService
     private val personAlertConfig = AlertConfig.personDetection()
     private val pistolAlertConfig = AlertConfig.pistolDetection()
     private val knifeAlertConfig = AlertConfig.knifeDetection()
+    private val handsUpAlertConfig = AlertConfig.handsUpDetection()
+    private val aimAlertConfig = AlertConfig.aimingDetection()
 
     // ==================== Audio Recording ====================
     
@@ -308,9 +313,23 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
             }
         )
 
+        handsUpAlertManager = AlertDetectionManager(
+            config = handsUpAlertConfig,
+            onAlertTriggered = { detectionResult ->
+                handleAlertTriggered(detectionResult)
+            }
+        )
+
+        aimAlertManager = AlertDetectionManager(
+            config = aimAlertConfig,
+            onAlertTriggered = { detectionResult ->
+                handleAlertTriggered(detectionResult)
+            }
+        )
+
         weaponDetectorHelper = BaseDetectorHelper(
             context = requireContext(),
-            modelPath = "weapon-model.tflite",
+            modelPath = "weapon-modelv2.tflite",
             labelPath = "weapons_labels.txt",
             detectorType =  BaseDetectorHelper.DetectorType.WEAPON,
             detectorListener = detectorListener
@@ -406,6 +425,17 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
             .build()
 
         poseDetector = PoseDetection.getClient(options)
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val ctx = requireContext().applicationContext
+                val processor = PoseClassifierProcessor(ctx, true)
+                poseClassifierProcessor = processor
+                Log.d(TAG, "PoseClassifierProcessor inicializado en background")
+            } catch (e: Exception) {
+                Log.e(TAG, "Pose classifier init error async: ${e.message}", e)
+                poseClassifierProcessor = null
+            }
+        }
     }
 
     /**
@@ -442,6 +472,15 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
                         .collect(::onPersonCropsReady)
                 }
             }
+        }
+
+        viewModel.detectedClass.observe(viewLifecycleOwner) { className ->
+            // Actualiza UI en el hilo principal (observe ya corre en main)
+            _detectionBinding?.classDetection?.text = "$className"
+        }
+        viewModel.poseElapsedMs.observe(viewLifecycleOwner){ time ->
+            Log.e(TAG, "poseElapsedMs: $time")
+            poseInferenceTime = time
         }
     }
 
@@ -708,7 +747,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
 
                     personDetectorHelper.detect(bitmapBuffer, frameRotation, finalBitmap)
                     weaponDetectorHelper?.detect(finalBitmap)
-                    violenceDetectorHelper?.detect(finalBitmap)
+                    //violenceDetectorHelper?.detect(finalBitmap)
                     if (viewModel.isIncidentActive.value == true) {
                         if(shouldUploadFrame()){
                             viewModel.processEvidenceFrame(finalBitmap)
@@ -775,11 +814,18 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
         activity?.runOnUiThread {
             // Pass necessary information to OverlayView for drawing on the canvas
             _detectionBinding?.let { binding ->
-                binding.overlay.setPersonResults(
-                    results ?: LinkedList<Detection>(),
-                    imageHeight,
-                    imageWidth
-                )
+                if (results.isNullOrEmpty()) {
+                    // No hay detecciones -> limpiar overlay y estado
+                    _graphicPoseOverlay?.clear()
+                    _graphicPoseOverlay?.postInvalidate()
+                    viewModel.setDetectedPoseClass("Desconocido")
+                } else {
+                    binding.overlay.setPersonResults(
+                        results,
+                        imageHeight,
+                        imageWidth
+                    )
+                }
 
                 // Force a redraw
                 binding.overlay.invalidate()
@@ -801,46 +847,124 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
      * Posterior se integra la lógica de detección de poses sobre cada bitmap.
      */
     private fun onPersonCropsReady(crops: List<Pair<Bitmap, Rect>>) {
-        if (crops.isEmpty()) return
+        if (crops.isEmpty()) {
+            _graphicPoseOverlay?.clear()
+            _graphicPoseOverlay?.postInvalidate()
+            viewModel.setDetectedPoseClass("Desconocido")
+            return
+        }
         _graphicPoseOverlay?.clear()
         val totalCrops = crops.size
         var processedCount = 0
 
         for ((personBitmap, personRect) in crops) {
             val image = InputImage.fromBitmap(personBitmap, 0)
-
             poseDetector.process(image)
-                .addOnSuccessListener(detectionUIExecutor) { pose ->
+                .addOnSuccessListener(classificationPoseExecutor) { pose ->
+                    // Clasificación en background, segura ante nulls/excepciones
+                    val classificationResult: List<String> = try {
+                        poseClassifierProcessor?.getPoseResult(pose) ?: emptyList()
+                    } catch (ex: Exception) {
+                        Log.e(TAG, "Error during pose classification", ex)
+                        emptyList()
+                    }
+                    // Ahora actualizar UI en el hilo principal
+                    detectionUIExecutor.execute {
+                        try {
+                            // Manejo seguro de resultado de clasificación
+                            //Log.e(TAG, "Raw: $classificationResult")
+                            val (cls, score) = parsePoseResult(classificationResult)
+
+                            if (score >= 0.70f) {
+                                val displayName = when (cls.lowercase()) {
+                                    "handsup" -> "Manos arriba"
+                                    "aiming"  -> "Apuntando"
+                                    "armsopen" -> "Neutral"
+                                    else -> cls.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                                }
+                                val confidenceText = String.format("%.2f", score)
+                                if(viewModel.alertTimerPose(cls)){
+                                    Log.e(TAG, "Posteando alerta de posturas")
+                                    when (cls) {
+                                        "handsup" -> {
+                                            handsUpAlertManager.processPoseDetection(cls, score, poseInferenceTime, handsUpAlertConfig)
+                                        }
+                                        "aiming" -> {
+                                            aimAlertManager.processPoseDetection(cls, score, poseInferenceTime, aimAlertConfig)
+                                        }
+                                    }
+
+                                }
+                                viewModel.setDetectedPoseClass("$displayName: $confidenceText - $poseInferenceTime seg")// - ${timeInference}ms")
+                            }
+
+                            // Agregar gráfico solo si la pose existe
+                            if (pose != null) {
+                                _graphicPoseOverlay?.add(
+                                    TranslatedPoseGraphic(
+                                        overlay = _graphicPoseOverlay!!,
+                                        pose = pose,
+                                        offsetX = personRect.left.toFloat(),
+                                        offsetY = personRect.top.toFloat(),
+                                        imageWidth = personBitmap.width,
+                                        imageHeight = personBitmap.height
+                                    )
+                                )
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error updating UI after pose detection", e)
+                        } finally {
+                            processedCount++
+                            if (processedCount == totalCrops) {
+                                _graphicPoseOverlay?.postInvalidate()
+                            }
+                        }
+                    }
+            }
+            .addOnFailureListener(classificationPoseExecutor) { e ->
+                // Log y asegurar incremento del contador para no quedar esperando la invalidación
+                Log.e(TAG, "Error detecting pose", e)
+                detectionUIExecutor.execute {
                     processedCount++
-                    _graphicPoseOverlay?.add(
-                        TranslatedPoseGraphic(
-                            overlay = _graphicPoseOverlay!!,
-                            pose = pose,
-                            offsetX = personRect.left.toFloat(),
-                            offsetY = personRect.top.toFloat(),
-                            imageWidth = personBitmap.width,
-                            imageHeight = personBitmap.height
-                        )
-                    )
-
-                    // Detectar gesto de manos arriba
-                    //viewModel.detectHandsUp(pose)
-
-                    // Invalidar solo cuando todas las poses estén procesadas
                     if (processedCount == totalCrops) {
                         _graphicPoseOverlay?.postInvalidate()
                     }
                 }
-                .addOnFailureListener { e ->
-                    processedCount++
-                    Log.e(TAG, "Error detecting pose", e)
-
-                    if (processedCount == totalCrops) {
-                        _graphicPoseOverlay?.postInvalidate()
-                    }
-                }
+            }
         }
     }
+
+    fun parsePoseResult(rawList: List<String>): Pair<String, Float> {
+        // Normalizar y dividir en partes manejables
+        val parts = rawList
+            .map { it.trim().removePrefix("[").removeSuffix("]").trim() }
+            .flatMap { if (it.isEmpty()) emptyList() else it.split(",").map { p -> p.trim() } }
+            .filter { it.isNotEmpty() }
+
+        if (parts.isEmpty()) return "Desconocido" to 0.0f
+
+        val confRegex = Regex("([\\w-]+)\\s*[:\\-]?\\s*([0-9]*\\.?[0-9]+)\\s*confidence", RegexOption.IGNORE_CASE)
+
+        var bestClass = "Desconocido"
+        var bestScore = 0.0f
+
+        // Buscar "confidence" y escoger la mayor
+        for (p in parts) {
+            val m = confRegex.find(p)
+            if (m != null) {
+                val name = m.groupValues[1]
+                val score = m.groupValues[2].toFloatOrNull() ?: 0f
+                if (score > bestScore) {
+                    bestClass = name
+                    bestScore = score
+                }
+            }
+        }
+
+        // Si se encontró alguna confidence válida, devolverla; si no, "Desconocido" y 0.0f
+        return bestClass to bestScore
+    }
+
 
     /**
      * Handle alert triggered by detection manager
@@ -864,7 +988,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
 
                 var documentId: String? = null
                 // Check if the detected object is a pistol or knife to set incident active
-                if (detectionResult.detectedObject == "pistol" || detectionResult.detectedObject == "knife") {
+                if (detectionResult.detectedObject == "gun" ||
+                    detectionResult.detectedObject == "knife" ||
+                    detectionResult.detectedObject == "handsup" ||
+                    detectionResult.detectedObject == "aiming"
+                    ) {
                     viewModel.setIncidentActive(true)
                     viewModel.stopLoopRecordingAndPersist()
                     documentId = firebaseAlertService.sendAlert(detectionResult)
@@ -900,6 +1028,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
             val personStatus = personAlertManager.getDetectionStatus()
             val pistolStatus = pistolAlertManager.getDetectionStatus()
             val knifeStatus = knifeAlertManager.getDetectionStatus()
+            val handsUpStatus = handsUpAlertManager.getDetectionStatus()
+            val aimStatus = aimAlertManager.getDetectionStatus()
 
             when {
                 pistolStatus.isDetecting -> {
@@ -917,6 +1047,22 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
                     binding.alertInfoText.visibility = View.VISIBLE
                     binding.alertInfoText.text = "${knifeStatus.consecutiveFrames}/${knifeAlertConfig.framesThreshold} frames " +
                             "(${String.format("%.1f%%", knifeStatus.maxConfidence * 100)} confidence)"
+                }
+                handsUpStatus.isDetecting -> {
+                    binding.detectionStatusText.text = "⚠️ Detecting hands up..."
+                    val progress = (handsUpStatus.progress * 100).toInt()
+                    binding.detectionProgress.progress = progress
+                    binding.alertInfoText.visibility = View.VISIBLE
+                    binding.alertInfoText.text = "${handsUpStatus.consecutiveFrames}/${handsUpAlertConfig.framesThreshold} frames " +
+                            "(${String.format("%.1f%%", handsUpStatus.maxConfidence * 100)} confidence)"
+                }
+                aimStatus.isDetecting -> {
+                    binding.detectionStatusText.text = "⚠️ Detecting aiming..."
+                    val progress = (aimStatus.progress * 100).toInt()
+                    binding.detectionProgress.progress = progress
+                    binding.alertInfoText.visibility = View.VISIBLE
+                    binding.alertInfoText.text = "${aimStatus.consecutiveFrames}/${aimAlertConfig.framesThreshold} frames " +
+                            "(${String.format("%.1f%%", aimStatus.maxConfidence * 100)} confidence)"
                 }
                 /* *dlt - Person detection UI
                 personStatus.isDetecting -> {

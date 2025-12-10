@@ -20,15 +20,16 @@ import java.util.Locale;
  */
 public class PoseClassifierProcessor {
     private static final String TAG = "PoseClassifierProcessor";
-    private static final String POSE_SAMPLES_FILE = "pose/fitness_pose_samples.csv";
+    private static final String POSE_SAMPLES_FILE = "pose_robbery_classification.csv";
 
     // Specify classes for which we want rep counting.
     // These are the labels in the given {@code POSE_SAMPLES_FILE}. You can set your own class labels
     // for your pose samples.
-    private static final String PUSHUPS_CLASS = "pushups_down";
-    private static final String SQUATS_CLASS = "squats_down";
+    private static final String AIMING = "aiming";
+    private static final String HANDSUP = "handsup";
+    private static final String ARMSOPEN = "armsopen"; //general pose
     private static final String[] POSE_CLASSES = {
-            PUSHUPS_CLASS, SQUATS_CLASS
+            AIMING, HANDSUP, ARMSOPEN
     };
 
     private final boolean isStreamMode;
@@ -64,6 +65,7 @@ public class PoseClassifierProcessor {
                 }
                 csvLine = reader.readLine();
             }
+            Log.d(TAG, "Loaded csv file");
         } catch (IOException e) {
             Log.e(TAG, "Error when loading pose samples.\n" + e);
         }

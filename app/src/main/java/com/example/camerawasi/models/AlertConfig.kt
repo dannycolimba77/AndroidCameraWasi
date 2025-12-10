@@ -39,7 +39,7 @@ data class AlertConfig(
          * Note: Detects "pistol" from YOLO model
          */
         fun pistolDetection() = AlertConfig(
-            detectedObject = "pistol",
+            detectedObject = "gun",
             framesThreshold = 6,
             minConfidence = 0.65f,
             cooldownPeriodMs = 60_000,
@@ -60,6 +60,34 @@ data class AlertConfig(
             incidentType = IncidentType.ROBBERY,
             priority = Priority.HIGH,
             description = "Arma blanca detectada"
+        )
+
+        /**
+         * Configuration for hands-up detection
+         * Note: Detects "hands_up" based on pose classification (MlKit)
+         */
+        fun handsUpDetection() = AlertConfig(
+            detectedObject = "handsup",
+            framesThreshold = 8,
+            minConfidence = 0.65f,
+            cooldownPeriodMs = 45_000,
+            incidentType = IncidentType.ROBBERY,
+            priority = Priority.HIGH,
+            description = "Manos en alto detectadas"
+        )
+
+        /**
+         * Configuration for aiming detection
+         * Note: Detects "aiming" based on pose classification (MlKit)
+         */
+        fun aimingDetection() = AlertConfig(
+            detectedObject = "aiming",
+            framesThreshold = 6,
+            minConfidence = 0.65f,
+            cooldownPeriodMs = 60_000,
+            incidentType = IncidentType.ROBBERY,
+            priority = Priority.HIGH,
+            description = "Persona apuntando un arma detectada"
         )
 
         /**

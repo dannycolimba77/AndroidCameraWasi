@@ -27,6 +27,9 @@ class TranslatedPoseGraphic(
         strokeWidth = 6f
     }
 
+    // Factor basado en la relación entre el overlay y el tamaño promedio de imagen
+    private val horizontalCorrectionFactor = overlay.width * 0.074f // ≈ 80/1080
+
     override fun draw(canvas: Canvas?) {
         canvas ?: return
 
@@ -40,15 +43,19 @@ class TranslatedPoseGraphic(
         drawConnection(canvas, PoseLandmark.LEFT_ELBOW, PoseLandmark.LEFT_WRIST)
         drawConnection(canvas, PoseLandmark.RIGHT_SHOULDER, PoseLandmark.RIGHT_ELBOW)
         drawConnection(canvas, PoseLandmark.RIGHT_ELBOW, PoseLandmark.RIGHT_WRIST)
+        drawConnection(canvas, PoseLandmark.LEFT_SHOULDER, PoseLandmark.LEFT_HIP)
+        drawConnection(canvas, PoseLandmark. RIGHT_SHOULDER, PoseLandmark.RIGHT_HIP)
         drawConnection(canvas, PoseLandmark.LEFT_HIP, PoseLandmark.LEFT_KNEE)
         drawConnection(canvas, PoseLandmark.LEFT_KNEE, PoseLandmark.LEFT_ANKLE)
         drawConnection(canvas, PoseLandmark.RIGHT_HIP, PoseLandmark.RIGHT_KNEE)
         drawConnection(canvas, PoseLandmark.RIGHT_KNEE, PoseLandmark.RIGHT_ANKLE)
 
-        // Dibuja puntos de cada landmark
+        // Dibuja puntos de cada landmark con corrección horizontal
         for (landmark in landmarks) {
-            val x = translateX(landmark.position.x + offsetX)
-            val y = translateY(landmark.position.y + offsetY)
+            val adjustedX = landmark.position.x + offsetX + horizontalCorrectionFactor
+            val adjustedY = landmark.position.y + offsetY
+            val x = translateX(adjustedX)
+            val y = translateY(adjustedY)
             canvas.drawCircle(x, y, 8f, pointPaint)
         }
     }
@@ -57,11 +64,20 @@ class TranslatedPoseGraphic(
         val start = pose.getPoseLandmark(startType) ?: return
         val end = pose.getPoseLandmark(endType) ?: return
 
-        val startX = translateX(start.position.x + offsetX)
+        val startX = translateX(start.position.x + offsetX + horizontalCorrectionFactor)
         val startY = translateY(start.position.y + offsetY)
-        val endX = translateX(end.position.x + offsetX)
+        val endX = translateX(end.position.x + offsetX + horizontalCorrectionFactor)
         val endY = translateY(end.position.y + offsetY)
 
         canvas.drawLine(startX, startY, endX, endY, linePaint)
+    }
+    companion object {
+        private const val TAG = "PoseGraphic"
+    }
+
+    init {
+        /*Log.d(TAG, "Overlay: ${overlay.width}x${overlay.height}")
+        Log.d(TAG, "Image: ${imageWidth}x${imageHeight}")
+        Log.d(TAG, "Offset: $offsetX, $offsetY")*/
     }
 }

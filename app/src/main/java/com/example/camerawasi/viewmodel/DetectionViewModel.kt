@@ -82,9 +82,23 @@ class DetectionViewModel : ViewModel() {
 
     private var handsUpStartTime: Long = 0
     private var lastHandsUpState = false
-    private val HANDS_UP_THRESHOLD_MS = 3000L // 3 segundos
-    private val MIN_ARM_ANGLE = 75f // Ángulo mínimo para considerar brazos levantados
-    private val MAX_ARM_ANGLE = 160f // Ángulo máximo para evitar falsos positivos
+    private val HANDS_UP_THRESHOLD_MS = 2000L
+    private val MIN_ARM_ANGLE = 55f
+    private val MAX_ARM_ANGLE = 170f
+    private val MIN_CONFIDENCE = 0.6f
+    private val SHOULDER_ELEVATION_FACTOR = 0.75f
+
+    private var trackedPoseName: String = "Desconocido"
+    private var poseStartTimeMs: Long = 0L
+    private val REQUIRED_POSE_DURATION_MS: Long = 3_500L // 3 segundos
+
+    private val _detectedClass = MutableLiveData("Desconocido")
+    val detectedClass: LiveData<String> = _detectedClass
+    private val _poseElapsedMs: MutableLiveData<Double> = MutableLiveData(0.0)
+    val poseElapsedMs: LiveData<Double> = _poseElapsedMs
+    private var poseAlertSent: Boolean = false
+    private var poseLastAlertTime: Long = 0L
+    private val POSE_ALERT_COOLDOWN_MS: Long = 10_000L
 
     // ==================== Initialization ====================
 
@@ -318,6 +332,13 @@ class DetectionViewModel : ViewModel() {
     }
 
     // ==================== Pose Detection Process ====================
+    /**
+     * Updates the name of the detected class.
+     * Use from the fragment: viewModel.setDetectedClass(“handsup”)
+     */
+    fun setDetectedPoseClass(className: String) {
+        _detectedClass.postValue(className)
+    }
 
     /**
      * Processes person detection results to create cropped images for each detected person.
@@ -361,7 +382,63 @@ class DetectionViewModel : ViewModel() {
         _personCrops.value = croppedPairs
     }
 
-    fun detectHandsUp(pose: Pose) {
+    /**
+     * Function that checks whether the detected class is the same and the accuracy is high.
+     */
+    fun alertTimerPose(displayName: String?): Boolean {
+        val name = displayName ?: "Desconocido"
+        val now = System.currentTimeMillis()
+        val isTargetPose = name=="handsup" || name == "aiming"
+        if (!isTargetPose) {
+            _poseElapsedMs.postValue(0.0)
+            trackedPoseName = "Desconocido"
+            poseStartTimeMs = 0L
+            poseAlertSent = false
+            return false
+        }
+
+        // Si empieza una nueva detección o cambió la clase seguida, inicializar timer y resetear flag
+        if (poseStartTimeMs == 0L || !name.equals(trackedPoseName, ignoreCase = true)) {
+            trackedPoseName = name
+            poseStartTimeMs = now
+            _poseElapsedMs.postValue(0.0)
+            poseAlertSent = false
+            return false
+        }
+
+        // Si ya se envió una alerta previamente, respetar cooldown
+        if (poseAlertSent) {
+            val sinceLast = now - poseLastAlertTime
+            if (sinceLast < POSE_ALERT_COOLDOWN_MS) {
+                // Durante el cooldown no acumular tiempo visible
+                _poseElapsedMs.postValue(0.0)
+                return false
+            } else {
+                // Cooldown terminado: resetear tiempos para requerir nueva ventana completa de detección
+                poseAlertSent = false
+                poseStartTimeMs = now
+                _poseElapsedMs.postValue(0.0)
+                return false
+            }
+        }
+
+        val elapsed = now - poseStartTimeMs
+        val seconds = elapsed / 1000.0
+        val secondsRounded = (seconds * 1000).roundToInt() / 1000.0
+        _poseElapsedMs.postValue(secondsRounded)
+
+        // Cuando cumple los 3s, enviar la alerta una sola vez y marcar cooldown
+        if (elapsed >= REQUIRED_POSE_DURATION_MS) {
+            poseAlertSent = true
+            poseLastAlertTime = now
+            return true
+        }
+
+        return false
+    }
+
+
+    /*fun detectHandsUp(pose: Pose) {
         val leftShoulder = pose.getPoseLandmark(PoseLandmark.LEFT_SHOULDER)
         val rightShoulder = pose.getPoseLandmark(PoseLandmark.RIGHT_SHOULDER)
         val leftElbow = pose.getPoseLandmark(PoseLandmark.LEFT_ELBOW)
@@ -369,41 +446,67 @@ class DetectionViewModel : ViewModel() {
         val leftWrist = pose.getPoseLandmark(PoseLandmark.LEFT_WRIST)
         val rightWrist = pose.getPoseLandmark(PoseLandmark.RIGHT_WRIST)
 
-        // Verificar que todos los landmarks necesarios estén disponibles
-        if (leftShoulder == null || rightShoulder == null || leftElbow == null ||
-            rightElbow == null || leftWrist == null || rightWrist == null) {
+        // Verificar que todos los landmarks estén disponibles Y tengan buena confianza
+        if (! areLandmarksValid(leftShoulder, rightShoulder, leftElbow, rightElbow, leftWrist, rightWrist)) {
             resetHandsUpDetection()
             return
         }
 
         // Calcular ángulos de ambos brazos
-        val leftArmAngle = calculateArmAngle(leftShoulder, leftElbow, leftWrist)
-        val rightArmAngle = calculateArmAngle(rightShoulder, rightElbow, rightWrist)
+        val leftArmAngle = calculateArmAngle(leftShoulder!!, leftElbow!!, leftWrist!!)
+        val rightArmAngle = calculateArmAngle(rightShoulder!!, rightElbow!!, rightWrist!!)
 
-        // Verificar si ambos brazos están levantados
-        val handsUpDetected = leftArmAngle in MIN_ARM_ANGLE..MAX_ARM_ANGLE &&
-                rightArmAngle in MIN_ARM_ANGLE..MAX_ARM_ANGLE &&
-                leftWrist.position.y < leftShoulder.position.y &&
-                rightWrist.position.y < rightShoulder.position.y
+        // Verificaciones múltiples para mayor precisión
+        val leftArmUp = isArmRaised(leftShoulder, leftElbow, leftWrist, leftArmAngle)
+        val rightArmUp = isArmRaised(rightShoulder, rightElbow, rightWrist, rightArmAngle)
+
+        val handsUpDetected = leftArmUp && rightArmUp
 
         val currentTime = System.currentTimeMillis()
 
         if (handsUpDetected) {
-            if (!lastHandsUpState) {
-                // Inicio de nueva detección
+            if (! lastHandsUpState) {
                 handsUpStartTime = currentTime
                 lastHandsUpState = true
+                Log.d(TAG, "Detección iniciada - Ángulos: L:${leftArmAngle.toInt()}° R:${rightArmAngle.toInt()}°")
             } else {
-                // Verificar duración
                 val duration = currentTime - handsUpStartTime
                 if (duration >= HANDS_UP_THRESHOLD_MS && !_handsUpAlert.value!!) {
                     _handsUpAlert.postValue(true)
-                    Log.d(TAG, "¡ALERTA! Manos arriba detectadas por ${duration}ms")
+                    Log. d(TAG, "¡ALERTA! Manos arriba por ${duration}ms - L:${leftArmAngle. toInt()}° R:${rightArmAngle.toInt()}°")
                 }
             }
         } else {
             resetHandsUpDetection()
         }
+    }
+
+    private fun areLandmarksValid(vararg landmarks: PoseLandmark? ): Boolean {
+        return landmarks. all { landmark ->
+            landmark != null && landmark.inFrameLikelihood >= MIN_CONFIDENCE
+        }
+    }
+
+    private fun isArmRaised(
+        shoulder: PoseLandmark,
+        elbow: PoseLandmark,
+        wrist: PoseLandmark,
+        armAngle: Float
+    ): Boolean {
+        val shoulderY = shoulder.position.y
+        val elbowY = elbow.position.y
+        val wristY = wrist.position.y
+
+        // 1. Verificar ángulo del brazo (tu función funciona perfecto)
+        val angleOk = armAngle in MIN_ARM_ANGLE..MAX_ARM_ANGLE
+
+        // 2. Muñeca debe estar significativamente por encima del hombro
+        val wristElevated = wristY < (shoulderY * SHOULDER_ELEVATION_FACTOR)
+
+        // 3. Codo debe estar por encima o al nivel del hombro
+        val elbowElevated = elbowY <= shoulderY + (shoulderY * 0.1f)
+
+        return angleOk && wristElevated && elbowElevated
     }
 
     private fun calculateArmAngle(
@@ -412,26 +515,27 @@ class DetectionViewModel : ViewModel() {
         wrist: PoseLandmark
     ): Float {
         // Vector del hombro al codo
-        val shoulderToElbow = FloatArray(2)
-        shoulderToElbow[0] = elbow.position.x - shoulder.position.x
-        shoulderToElbow[1] = elbow.position.y - shoulder.position.y
+        val shoulderToElbowX = elbow.position.x - shoulder. position.x
+        val shoulderToElbowY = elbow.position.y - shoulder.position.y
 
         // Vector del codo a la muñeca
-        val elbowToWrist = FloatArray(2)
-        elbowToWrist[0] = wrist.position.x - elbow.position.x
-        elbowToWrist[1] = wrist.position.y - elbow.position.y
+        val elbowToWristX = wrist.position.x - elbow. position.x
+        val elbowToWristY = wrist.position.y - elbow. position.y
 
         // Producto escalar
-        val dotProduct = shoulderToElbow[0] * elbowToWrist[0] + shoulderToElbow[1] * elbowToWrist[1]
+        val dotProduct = shoulderToElbowX * elbowToWristX + shoulderToElbowY * elbowToWristY
 
         // Magnitudes
-        val mag1 = kotlin.math.sqrt((shoulderToElbow[0] * shoulderToElbow[0] + shoulderToElbow[1] * shoulderToElbow[1]).toDouble())
-        val mag2 = kotlin.math.sqrt((elbowToWrist[0] * elbowToWrist[0] + elbowToWrist[1] * elbowToWrist[1]).toDouble())
+        val mag1 = kotlin.math. sqrt((shoulderToElbowX * shoulderToElbowX + shoulderToElbowY * shoulderToElbowY).toDouble())
+        val mag2 = kotlin.math. sqrt((elbowToWristX * elbowToWristX + elbowToWristY * elbowToWristY).toDouble())
 
-        // Ángulo en radianes y conversión a grados usando Math.toDegrees()
-        val angleRad = kotlin.math.acos((dotProduct / (mag1 * mag2)).coerceIn(-1.0, 1.0))
+        // Verificar división por cero
+        if (mag1 == 0.0 || mag2 == 0.0) return 0f
+
+        // Ángulo en radianes y conversión a grados
+        val angleRad = kotlin. math.acos((dotProduct / (mag1 * mag2)). coerceIn(-1.0, 1.0))
         return Math.toDegrees(angleRad).toFloat()
-    }
+    }*/
 
     private fun resetHandsUpDetection() {
         if (lastHandsUpState) {

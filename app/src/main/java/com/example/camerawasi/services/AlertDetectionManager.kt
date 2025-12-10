@@ -70,6 +70,20 @@ class AlertDetectionManager(
         processDetectionLogic(targetDetected, frameConfidence, now)
     }
 
+    fun processPoseDetection(detectedClass: String, confidence: Float, duration: Double, config: AlertConfig) {
+        val detectionDurationSec = duration.coerceAtLeast(0.0)
+        val estimatedFps = 4
+        val framesFromDuration = (detectionDurationSec * estimatedFps).toInt().coerceAtLeast(1)
+        val result = DetectionResult(
+            detectedObject = detectedClass,
+            confidence = confidence,
+            framesDetected = framesFromDuration,
+            detectionDuration = duration,
+            config = config
+        )
+        onAlertTriggered(result)
+    }
+
     /**
      * Common logic for processing detections (used by both overloads)
      */
