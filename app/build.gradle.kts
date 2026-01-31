@@ -12,13 +12,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.camerawasi"
+    namespace = "com.wasiprotect.camerawasi"
     compileSdk {
         version = release(36)
     }
 
     defaultConfig {
-        applicationId = "com.example.camerawasi"
+        applicationId = "com.wasiprotect.camerawasi"
         minSdk = 24
         targetSdk = 36
         versionCode = 1

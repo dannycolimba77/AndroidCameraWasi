@@ -7,12 +7,12 @@
 
     <fragment
         android:id="@+id/detectionFragment"
-        android:name="com.example.camerawasi.views.DetectionFragment"
+        android:name="com.wasiprotect.camerawasi.views.DetectionFragment"
         android:label="fragment_detection"
         tools:layout="@layout/fragment_detection" />
     <fragment
         android:id="@+id/permissionFragment"
-        android:name="com.example.camerawasi.views.PermissionFragment"
+        android:name="com.wasiprotect.camerawasi.views.PermissionFragment"
         android:label="PermissionFragment" >
         <action
             android:id="@+id/action_permissionFragment_to_detectionFragment"

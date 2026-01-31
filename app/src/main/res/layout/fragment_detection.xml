@@ -6,6 +6,83 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     tools:context=".views.DetectionFragment">
 
+    <LinearLayout
+        android:id="@+id/configuration_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="#093D62"
+        android:orientation="horizontal"
+        android:padding="8dp"
+        android:elevation="4dp"
+        android:gravity="center_vertical">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_toggle_preview"
+            style="@style/Widget.Material3.Button.IconButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:contentDescription="Toggle Preview"
+            android:tooltipText="Habilitar/Deshabilitar Preview"
+            app:icon="@drawable/ic_visibility"
+            app:iconSize="20dp"
+            app:iconTint="@color/btn_icon_tint"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_rotate_camera"
+            style="@style/Widget.Material3.Button.IconButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:contentDescription="Rotate Camera"
+            android:tooltipText="Rotar Cámara"
+            app:icon="@drawable/ic_camera_switch"
+            app:iconSize="20dp"
+            app:iconTint="@color/btn_icon_tint"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_toggle_save_recording"
+            style="@style/Widget.Material3.Button.IconButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:contentDescription="Toggle Recording"
+            android:tooltipText="Habilitar/Deshabilitar Guardado"
+            app:icon="@drawable/ic_videocam"
+            app:iconSize="20dp"
+            app:iconTint="@color/btn_icon_tint"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_toggle_detection_overlay"
+            style="@style/Widget.Material3.Button.IconButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:contentDescription="Toggle Detection Overlay"
+            android:tooltipText="Habilitar/Deshabilitar Cuadros/Puntos"
+            app:icon="@drawable/ic_visibility_off"
+            app:iconSize="20dp"
+            app:iconTint="@color/btn_icon_tint"/>
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_settings"
+            style="@style/Widget.Material3.Button.IconButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="Settings"
+            android:tooltipText="Configuraciones"
+            app:icon="@drawable/ic_settings"
+            app:iconSize="20dp"
+            app:iconTint="@color/btn_icon_tint" />
+
+    </LinearLayout>
+
     <androidx.camera.view.PreviewView
         android:id="@+id/preview_view"
         android:layout_width="match_parent"
@@ -13,13 +90,13 @@
         app:scaleType="fillStart"/>
 
 
-    <com.example.camerawasi.detection.pose.GraphicOverlay
+    <com.wasiprotect.camerawasi.detection.pose.GraphicOverlay
         android:id="@+id/graphic_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         />
 
-    <com.example.camerawasi.detection.object.OverlayView
+    <com.wasiprotect.camerawasi.detection.object.OverlayView
         android:id="@+id/overlay"
         android:layout_height="match_parent"
         android:layout_width="match_parent" />
@@ -109,13 +186,6 @@
             </LinearLayout>
 
         </com.google.android.material.card.MaterialCardView>
-
-        <Button
-            android:id="@+id/capture_button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:text="Capturar audio"/>
 
     </LinearLayout>
 
