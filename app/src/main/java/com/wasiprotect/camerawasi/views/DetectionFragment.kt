@@ -110,6 +110,12 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     private var saveVideoOnDevice = true
     private var isOptionsMenuVisible = false
 
+    // ==================== Person Detection Control ====================
+
+    private var currentPersonDetections: MutableList<org.tensorflow.lite.task.vision.detector.Detection>? = null
+    private var currentImageHeight: Int = 0
+    private var currentImageWidth: Int = 0
+
     // ==================== CameraX Components ====================
     
     private lateinit var bitmapBuffer: Bitmap
@@ -937,6 +943,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         imageHeight: Int,
         imageWidth: Int
     ) {
+        // Almacenar detecciones actuales para uso posterior cuando se detecten poses específicas
+        currentPersonDetections = results
+        currentImageHeight = imageHeight
+        currentImageWidth = imageWidth
+
         // Process detections for person alert system
         //dlt personAlertManager.processDetections(results)
         if (results != null) {
@@ -953,17 +964,12 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     _graphicPoseOverlay?.postInvalidate()
                     viewModel.setDetectedPoseClass("Desconocido")
                 } else {
-                    val showOverlays = viewModel.configPreviewEnabled.value == true && viewModel.configToggleLandmarks.value == true
-                    if (showOverlays) {
-                        binding.overlay.setPersonResults(
-                            results,
-                            imageHeight,
-                            imageWidth
-                        )
-                    } else {
-                        binding.overlay.clear()
-                    }
+                    // NO dibujar recuadros de detección de personas por defecto
+                    // Solo se dibujarán cuando se detecten poses específicas (handsup/aiming)
                 }
+
+                // Siempre limpiar el overlay de personas inicialmente
+                binding.overlay.clear()
 
                 // Force a redraw
                 binding.overlay.invalidate()
@@ -989,6 +995,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             _graphicPoseOverlay?.clear()
             _graphicPoseOverlay?.postInvalidate()
             viewModel.setDetectedPoseClass("Desconocido")
+
+            // También limpiar los recuadros de personas cuando no hay crops
+            activity?.runOnUiThread {
+                _detectionBinding?.let { binding ->
+                    binding.overlay.clear()
+                    binding.overlay.invalidate()
+                }
+            }
             return
         }
         _graphicPoseOverlay?.clear()
@@ -1021,6 +1035,28 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                                     else -> cls.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
                                 }
                                 val confidenceText = String.format("%.2f", score)
+
+                                // DIBUJAR RECUADROS DE PERSONAS SOLO PARA POSES ESPECÍFICAS
+                                if (cls.lowercase() == "handsup" || cls.lowercase() == "aiming") {
+                                    activity?.runOnUiThread {
+                                        _detectionBinding?.let { binding ->
+                                            // Verificar que las configuraciones permitan mostrar overlays
+                                            if (viewModel.configPreviewEnabled.value == true &&
+                                                viewModel.configToggleLandmarks.value == true &&
+                                                currentPersonDetections != null) {
+
+                                                // Dibujar los recuadros de detección de personas
+                                                binding.overlay.setPersonResults(
+                                                    currentPersonDetections!!,
+                                                    currentImageHeight,
+                                                    currentImageWidth
+                                                )
+                                                binding.overlay.invalidate()
+                                            }
+                                        }
+                                    }
+                                }
+
                                 if(viewModel.alertTimerPose(cls)){
                                     Log.e(TAG, "Posteando alerta de posturas")
                                     when (cls) {
@@ -1034,6 +1070,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
                                 }
                                 viewModel.setDetectedPoseClass("$displayName: $confidenceText - $poseInferenceTime seg")// - ${timeInference}ms")
+                            } else {
+                                // Si el score es bajo, limpiar los recuadros de personas si están siendo mostrados
+                                activity?.runOnUiThread {
+                                    _detectionBinding?.let { binding ->
+                                        binding.overlay.clear()
+                                        binding.overlay.invalidate()
+                                    }
+                                }
                             }
 
                             // Agregar gráfico solo si la pose existe y esta activada la opcion
