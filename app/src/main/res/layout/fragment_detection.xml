@@ -6,89 +6,105 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     tools:context=".views.DetectionFragment">
 
-    <LinearLayout
-        android:id="@+id/configuration_bar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:background="#093D62"
-        android:orientation="horizontal"
-        android:padding="8dp"
-        android:elevation="4dp"
-        android:gravity="center_vertical">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_toggle_preview"
-            style="@style/Widget.Material3.Button.IconButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
-            android:contentDescription="Toggle Preview"
-            android:tooltipText="Habilitar/Deshabilitar Preview"
-            app:icon="@drawable/ic_visibility"
-            app:iconSize="20dp"
-            app:iconTint="@color/btn_icon_tint"/>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_rotate_camera"
-            style="@style/Widget.Material3.Button.IconButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
-            android:contentDescription="Rotate Camera"
-            android:tooltipText="Rotar Cámara"
-            app:icon="@drawable/ic_camera_switch"
-            app:iconSize="20dp"
-            app:iconTint="@color/btn_icon_tint"/>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_toggle_save_recording"
-            style="@style/Widget.Material3.Button.IconButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
-            android:contentDescription="Toggle Recording"
-            android:tooltipText="Habilitar/Deshabilitar Guardado"
-            app:icon="@drawable/ic_videocam"
-            app:iconSize="20dp"
-            app:iconTint="@color/btn_icon_tint"/>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_toggle_detection_overlay"
-            style="@style/Widget.Material3.Button.IconButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
-            android:contentDescription="Toggle Detection Overlay"
-            android:tooltipText="Habilitar/Deshabilitar Cuadros/Puntos"
-            app:icon="@drawable/ic_visibility_off"
-            app:iconSize="20dp"
-            app:iconTint="@color/btn_icon_tint"/>
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_settings"
-            style="@style/Widget.Material3.Button.IconButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:contentDescription="Settings"
-            android:tooltipText="Configuraciones"
-            app:icon="@drawable/ic_settings"
-            app:iconSize="20dp"
-            app:iconTint="@color/btn_icon_tint" />
-
-    </LinearLayout>
-
     <androidx.camera.view.PreviewView
         android:id="@+id/preview_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         app:scaleType="fillStart"/>
 
+    <!-- Options Bar with Collapsible Menu -->
+    <FrameLayout
+        android:id="@+id/configuration_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@android:color/transparent">
+
+        <!-- Settings Button (Always Visible) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_settings"
+            style="@style/Widget.Material3.Button.IconButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="12dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="Settings"
+            android:tooltipText="Configuraciones"
+            android:backgroundTint="#2E000000"
+            app:icon="@drawable/ic_settings"
+            app:iconSize="24dp"
+            app:iconTint="@color/white" />
+
+        <!-- Collapsible Options Menu -->
+        <LinearLayout
+            android:id="@+id/collapsible_options"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="12dp"
+            android:layout_marginEnd="72dp"
+            android:orientation="horizontal"
+            android:background="@drawable/rounded_background"
+            android:padding="8dp"
+            android:elevation="4dp"
+            android:visibility="gone"
+            android:alpha="0">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_toggle_detection_overlay"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:contentDescription="Toggle Detection Overlay"
+                android:tooltipText="Habilitar/Deshabilitar Cuadros/Puntos"
+                android:backgroundTint="@android:color/transparent"
+                app:icon="@drawable/ic_visibility_off"
+                app:iconSize="20dp"
+                app:iconTint="@color/btn_icon_tint"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_toggle_save_recording"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:contentDescription="Toggle Recording"
+                android:tooltipText="Habilitar/Deshabilitar Guardado"
+                android:backgroundTint="@android:color/transparent"
+                app:icon="@drawable/ic_videocam"
+                app:iconSize="20dp"
+                app:iconTint="@color/btn_icon_tint"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_rotate_camera"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:contentDescription="Rotate Camera"
+                android:tooltipText="Rotar Cámara"
+                android:backgroundTint="@android:color/transparent"
+                app:icon="@drawable/ic_camera_switch"
+                app:iconSize="20dp"
+                app:iconTint="@color/btn_icon_tint"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_toggle_preview"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:contentDescription="Toggle Preview"
+                android:tooltipText="Habilitar/Deshabilitar Preview"
+                android:backgroundTint="@android:color/transparent"
+                app:icon="@drawable/ic_visibility"
+                app:iconSize="20dp"
+                app:iconTint="@color/btn_icon_tint"/>
+
+        </LinearLayout>
+
+    </FrameLayout>
 
     <!-- Overlay to draw human poses -->
     <com.wasiprotect.camerawasi.detection.pose.GraphicOverlay
@@ -165,7 +181,7 @@
                     android:id="@+id/detection_status_text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Monitoring..."
+                    android:text="@string/monitoring"
                     android:textColor="@color/white"
                     android:textSize="14sp"
                     android:textStyle="bold"/>
@@ -200,7 +216,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Detección de clase:"
+                        android:text="@string/detection_class"
                         android:textColor="@color/white"
                         android:textSize="12sp" />
 

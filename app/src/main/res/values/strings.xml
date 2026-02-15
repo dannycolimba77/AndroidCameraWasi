@@ -5,4 +5,6 @@
     <string name="pref_key_pose_detector_prefer_gpu" translatable="false">pdpg</string>
     <string name="pref_key_camera_live_viewport" translatable="false">clv</string>
     <string name="pref_key_info_hide" translatable="false">ih</string>
+    <string name="detection_class">Detección de incidencia:</string>
+    <string name="monitoring">Monitoreando...</string>
 </resources>

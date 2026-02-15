@@ -108,6 +108,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     // ======================== App Config ========================
 
     private var saveVideoOnDevice = true
+    private var isOptionsMenuVisible = false
 
     // ==================== CameraX Components ====================
     
@@ -661,7 +662,47 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     broadcastManager.connect()
                 }
             }
+
+            btnSettings.setOnClickListener {
+                toggleOptionsMenu()
+            }
         }
+    }
+
+    // ==================== UI Animation Methods ====================
+
+    private fun toggleOptionsMenu() {
+        val collapsibleOptions = detectionBinding.collapsibleOptions
+        val settingsButton = detectionBinding.btnSettings
+
+        if (isOptionsMenuVisible) {
+            // Ocultar menú con animación de derecha a izquierda
+            collapsibleOptions.animate()
+                .translationX(collapsibleOptions.width.toFloat())
+                .alpha(0f)
+                .setDuration(300)
+                .withEndAction {
+                    collapsibleOptions.visibility = View.GONE
+                    collapsibleOptions.translationX = 0f
+                    // Restaurar color normal del botón
+                    settingsButton.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#2E000000")))
+                }
+                .start()
+        } else {
+            // Mostrar menú con animación de derecha a izquierda
+            collapsibleOptions.visibility = View.VISIBLE
+            collapsibleOptions.translationX = collapsibleOptions.width.toFloat()
+            collapsibleOptions.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(300)
+                .start()
+
+            // Cambiar color del botón para indicar que está activo
+            settingsButton.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#CC000000")))
+        }
+
+        isOptionsMenuVisible = !isOptionsMenuVisible
     }
 
     @SuppressLint("SourceLockedOrientationActivity")
@@ -1447,3 +1488,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     }
     */
 }
+
+
+
