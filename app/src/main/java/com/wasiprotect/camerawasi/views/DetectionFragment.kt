@@ -5,6 +5,7 @@ import android.R
 import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -57,6 +58,9 @@ import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.PoseDetector
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
+import com.wasiprotect.camerawasi.services.BroadcastListener
+import com.wasiprotect.camerawasi.services.BroadcastManager
+import com.wasiprotect.camerawasi.services.BroadcastState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -85,7 +89,7 @@ import java.util.concurrent.Executors
  * 4. When threshold reached, triggers alert and evidence capture
  * 5. Evidence frames and video uploaded to cloud storage
  */
-class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
+class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, BroadcastListener{
 
     companion object {
         private const val TAG = "DetectionFragment"
@@ -133,6 +137,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
     private lateinit var personDetectorHelper: PersonDetectorHelper
     private var weaponDetectorHelper: BaseDetectorHelper? = null
     /*private var violenceDetectorHelper: BaseDetectorHelper? = null*/
+
+    // ==================== BroadCast Manager ====================
+    private lateinit var broadcastManager: BroadcastManager
+    private var ivsSurface: Surface? = null
+    private var isIVSStreamingEnabled = false
 
     private val detectorListener = object : BaseDetectorHelper.DetectorListener {
         override fun onEmpty(detectorType: BaseDetectorHelper.DetectorType) {
@@ -231,31 +240,16 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
 
     // ==================== Lifecycle Methods ====================
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        broadcastManager = BroadcastManager(requireContext(), this)
+        setupBroadcastCamera()
+    }
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _detectionBinding = FragmentDetectionBinding.inflate(inflater, container, false)
         return detectionBinding.root
     }
-
-    // ==================== Permission Manager ====================
-
-    private val permissionsLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val audioGranted = results[Manifest.permission.RECORD_AUDIO] == true
-        val cameraGranted = results[Manifest.permission.CAMERA] == true
-
-        if (audioGranted && cameraGranted) {
-            Toast.makeText(requireContext(), "Permisos concedidos", Toast.LENGTH_SHORT).show()
-        } else {
-            if (!audioGranted) {
-                Toast.makeText(requireContext(), "Audio permission required", Toast.LENGTH_SHORT).show()
-            }
-            if (!cameraGranted) {
-                Toast.makeText(requireContext(), "Camera permission required", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -281,6 +275,27 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
         mediaRecorder = null*/
         videoIncidentManager?.cleanup()
         cameraBound = false
+        broadcastManager.release()
+    }
+
+    // ==================== Permission Manager ====================
+
+    private val permissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val audioGranted = results[Manifest.permission.RECORD_AUDIO] == true
+        val cameraGranted = results[Manifest.permission.CAMERA] == true
+
+        if (audioGranted && cameraGranted) {
+            Toast.makeText(requireContext(), "Permisos concedidos", Toast.LENGTH_SHORT).show()
+        } else {
+            if (!audioGranted) {
+                Toast.makeText(requireContext(), "Audio permission required", Toast.LENGTH_SHORT).show()
+            }
+            if (!cameraGranted) {
+                Toast.makeText(requireContext(), "Camera permission required", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     // ==================== Initialization ====================
@@ -383,6 +398,24 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
             btnToggleDetectionOverlay.isActivated = viewModel.configToggleLandmarks.value == true
             btnRotateCamera.isActivated = true
             btnToggleSaveRecording.isActivated = viewModel.saveVidOnDevice.value == true
+        }
+    }
+
+    /**
+     * Configura la cámara IVS para la transmisión
+     * El Surface obtenido será usado por ImageAnalysis para enviar frames
+     */
+    private fun setupBroadcastCamera() {
+        broadcastManager.initialize()
+
+        // Obtener el Surface de IVS donde se enviarán los frames desde ImageAnalysis
+        ivsSurface = broadcastManager.setupDeviceCamera()
+
+        if (ivsSurface != null) {
+            Log.d("StreamingFragment", "Surface de IVS obtenido correctamente. Frames serán enviados via ImageAnalysis")
+        } else {
+            Log.e("StreamingFragment", "No se pudo obtener el Surface de IVS")
+            Toast.makeText(requireContext(), "Error al configurar el streaming", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -620,6 +653,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
                 val state = !btnToggleDetectionOverlay.isActivated
                 btnToggleDetectionOverlay.isActivated = state
             }
+
+            btnToggleTransmission.setOnClickListener {
+                if (broadcastManager.isStreaming()) {
+                    broadcastManager.disconnect()
+                } else {
+                    broadcastManager.connect()
+                }
+            }
         }
     }
 
@@ -777,20 +818,26 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
                     }
 
                     personDetectorHelper.detect(bitmapBuffer, frameRotation, finalBitmap)
-
                     weaponDetectorHelper?.detect(finalBitmap)
                     //violenceDetectorHelper?.detect(finalBitmap)
+                    // Enviar frame al IVS si está disponible y habilitado
+                    if (ivsSurface != null && isIVSStreamingEnabled) {
+                        renderBitmapToSurface(finalBitmap, ivsSurface!!)
+                    }
                     if (viewModel.isIncidentActive.value == true) {
                         if(shouldUploadFrame()){
                             viewModel.processEvidenceFrame(finalBitmap)
                         }
                     }
+                    // Liberar recursos
+                    finalBitmap.recycle()
                 }
             }
 
         cameraProvider.unbindAll()
 
         try {
+            cameraProvider.unbindAll()
             val previewEnabled = viewModel.configPreviewEnabled.value == true
 
             val useCases = mutableListOf<UseCase>()
@@ -1197,6 +1244,79 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener{
         Log.d(TAG, "Video saving disabled and VideoIncidentManager cleaned up")
     }
 
+    /**
+     * Renderiza un bitmap en el Surface de IVS
+     */
+    private fun renderBitmapToSurface(bitmap: Bitmap, surface: android.view.Surface) {
+        try {
+            val canvas = surface.lockCanvas(null)
+            canvas?.let {
+                // Limpiar canvas
+                it.drawColor(Color.BLACK)
+
+                // Dibujar el bitmap escalado al tamaño del canvas
+                val srcWidth = bitmap.width.toFloat()
+                val srcHeight = bitmap.height.toFloat()
+                val dstWidth = it.width.toFloat()
+                val dstHeight = it.height.toFloat()
+
+                // Calcular escala para mantener aspect ratio
+                val scale = Math.min(dstWidth / srcWidth, dstHeight / srcHeight)
+                val scaledWidth = srcWidth * scale
+                val scaledHeight = srcHeight * scale
+
+                // Centrar la imagen
+                val left = (dstWidth - scaledWidth) / 2f
+                val top = (dstHeight - scaledHeight) / 2f
+
+                val matrix = Matrix()
+                matrix.setScale(scale, scale)
+                matrix.postTranslate(left, top)
+
+                it.drawBitmap(bitmap, matrix, null)
+                surface.unlockCanvasAndPost(it)
+            }
+        } catch (e: Exception) {
+            Log.e("StreamingFragment", "Error renderizando en Surface", e)
+        }
+    }
+
+    fun updateBroadcastUI(state: BroadcastState) {
+        when (state) {
+            BroadcastState.DISCONNECTED, BroadcastState.ERROR -> {
+                isIVSStreamingEnabled = false
+                detectionBinding.btnToggleTransmission.text = "INICIAR TRANSMISIÓN"
+                detectionBinding.btnToggleTransmission.backgroundTintList = ColorStateList.valueOf(Color.BLUE)
+                detectionBinding.btnToggleTransmission.isEnabled = true
+                detectionBinding.transmissionProgress.visibility = View.INVISIBLE
+            }
+            BroadcastState.CONNECTING -> {
+                detectionBinding.btnToggleTransmission.text = "CONECTANDO..."
+                detectionBinding.btnToggleTransmission.isEnabled = false
+                detectionBinding.transmissionProgress.visibility = View.VISIBLE
+            }
+            BroadcastState.CONNECTED -> {
+                detectionBinding.btnToggleTransmission.text = "DETENER TRANSMISIÓN"
+                detectionBinding.btnToggleTransmission.backgroundTintList = ColorStateList.valueOf(Color.RED)
+                detectionBinding.btnToggleTransmission.isEnabled = true
+                detectionBinding.transmissionProgress.visibility = View.INVISIBLE
+                isIVSStreamingEnabled = true
+            }
+            else -> { /* Manejar otros estados si es necesario */ }
+        }
+    }
+
+    override fun onStateChanged(state: BroadcastState) {
+        requireActivity().runOnUiThread {
+            updateBroadcastUI(state)
+        }
+    }
+
+    override fun onBroadcastError(exception: String) {
+        requireActivity().runOnUiThread {
+            Toast.makeText(requireContext(), "Error de transmisión: $exception", Toast.LENGTH_LONG).show()
+        }
+    }
 
 
     // ==================== Audio Recording ====================

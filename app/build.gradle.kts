@@ -140,4 +140,6 @@ dependencies {
     implementation("androidx.media3:media3-effect:${media3Version}")
     // MLKit Pose Detection
     implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
+    // Amazon Interactive Video Service
+    implementation("com.amazonaws:ivs-broadcast:1.38.0:stages@aar")
 }

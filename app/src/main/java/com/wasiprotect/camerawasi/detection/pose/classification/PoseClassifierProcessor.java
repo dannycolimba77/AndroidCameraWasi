@@ -20,7 +20,7 @@ import java.util.Locale;
  */
 public class PoseClassifierProcessor {
     private static final String TAG = "PoseClassifierProcessor";
-    private static final String POSE_SAMPLES_FILE = "pose_robbery_classification.csv";
+    private static final String POSE_SAMPLES_FILE = "hands_class_090226.csv";
 
     // Specify classes for which we want rep counting.
     // These are the labels in the given {@code POSE_SAMPLES_FILE}. You can set your own class labels

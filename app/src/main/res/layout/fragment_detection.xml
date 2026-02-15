@@ -90,12 +90,14 @@
         app:scaleType="fillStart"/>
 
 
+    <!-- Overlay to draw human poses -->
     <com.wasiprotect.camerawasi.detection.pose.GraphicOverlay
         android:id="@+id/graphic_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         />
 
+    <!-- Overlay to draw bounding boxes in objects -->
     <com.wasiprotect.camerawasi.detection.object.OverlayView
         android:id="@+id/overlay"
         android:layout_height="match_parent"
@@ -110,6 +112,38 @@
         android:layout_gravity="bottom"
         android:orientation="vertical"
         android:padding="16dp">
+
+        <!-- Transmission Control -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="8dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_toggle_transmission"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="4"
+                android:layout_marginEnd="12dp"
+                android:text="Iniciar Transmisión"
+                android:textColor="@color/white"
+                android:backgroundTint="#4CAF50"
+                app:cornerRadius="8dp"
+                style="@style/Widget.Material3.Button"/>
+
+            <ProgressBar
+                android:id="@+id/transmission_progress"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:indeterminate="true"
+                android:indeterminateTint="#2196F3"
+                android:visibility="invisible"/>
+
+        </LinearLayout>
 
         <!-- Alert Status Card -->
         <com.google.android.material.card.MaterialCardView
@@ -188,13 +222,5 @@
         </com.google.android.material.card.MaterialCardView>
 
     </LinearLayout>
-
-    <ProgressBar
-        android:id="@+id/progress_bar"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center"
-        android:visibility="gone"
-        android:layout_marginBottom="16dp" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
