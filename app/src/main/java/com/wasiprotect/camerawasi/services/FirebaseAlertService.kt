@@ -106,7 +106,7 @@ class FirebaseAlertService(private val context: Context) {
     /**
      * Get unique device identifier
      */
-    private fun getDeviceId(): String {
+     fun getDeviceId(): String {
         return try {
             // Try to get Android ID
             val androidId = Settings.Secure.getString(

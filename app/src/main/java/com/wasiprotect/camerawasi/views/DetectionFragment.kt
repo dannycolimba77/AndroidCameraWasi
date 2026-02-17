@@ -3,6 +3,7 @@ package com.wasiprotect.camerawasi.views
 import android.Manifest
 import android.R
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -70,6 +71,14 @@ import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import android.os.Build
+import com.wasiprotect.camerawasi.repo.StreamingChannelRequest
+import com.wasiprotect.camerawasi.repo.StreamingChannelResponse
+import com.wasiprotect.camerawasi.repo.StreamingRepository
+import com.wasiprotect.camerawasi.utils.NanoIdGenerator
+import kotlinx.coroutines.CoroutineScope
+import okhttp3.ResponseBody
+import retrofit2.Response
 
 /**
  * Main fragment for real-time object detection and incident management.
@@ -221,6 +230,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     /*private lateinit var personAlertManager: AlertDetectionManager*/
     /*private val personAlertConfig = AlertConfig.personDetection()*/
     private lateinit var firebaseAlertService: FirebaseAlertService
+    private lateinit var streamingRepository: StreamingRepository
     private lateinit var pistolAlertManager: AlertDetectionManager
     private lateinit var knifeAlertManager: AlertDetectionManager
     private lateinit var handsUpAlertManager: AlertDetectionManager
@@ -319,6 +329,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         }
 
         firebaseAlertService = FirebaseAlertService(requireContext())
+
+        // Inicializar repositorio de streaming
+        streamingRepository = StreamingRepository()
 
         pistolAlertManager = AlertDetectionManager(
             config = pistolAlertConfig,
@@ -1203,6 +1216,12 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     viewModel.markAlertSent()
                 }
 
+                if(!hasStoredIvsChannelId()){
+                    requestNewChannel()
+                }
+
+                requestIvsCredentials()
+
                 activity?.runOnUiThread {
                     if (documentId != null) {
                         Log.d(TAG, "Alert sent successfully! Document ID: $documentId")
@@ -1221,6 +1240,109 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     ).show()
                 }
             }
+        }
+    }
+
+    private fun requestIvsCredentials() {
+        lifecycleScope.launch {
+            try {
+                // Obtener el ID del canal almacenado
+                var channelId = getStoredIvsChannelId()
+                channelId = "erAd_iNPEihQp7YNeiIFA"
+                if (channelId.isNullOrEmpty()) {
+                    Log.e(TAG, "No hay canal IVS almacenado. Crea un canal primero.")
+                    return@launch
+                }
+
+                Log.d(TAG, "Solicitando credenciales para canal ID: $channelId")
+
+                val apiResponse = withContext(Dispatchers.IO) {
+                    streamingRepository.getChannelCredentials(channelId)
+                }
+
+                if (apiResponse.isSuccessful) {
+                    val channelData = apiResponse.body()
+
+                    if (channelData != null) {
+                        val ingestUrl = channelData.ingestUrl
+                        val streamKey = channelData.streamKey
+                        val status = channelData.status
+
+                        Log.d(TAG, "Credenciales obtenidas exitosamente:")
+
+                        handleIvsCredentials(ingestUrl, streamKey, status)
+
+                    } else {
+                        Log.e(TAG, "Respuesta vacía del servidor")
+                    }
+                } else {
+                    val errorCode = apiResponse.code()
+                    val errorBody = apiResponse.errorBody()?.string()
+                    Log.e(TAG, "Error obteniendo credenciales: código=$errorCode, error=$errorBody")
+                }
+
+            } catch (e: Exception) {
+                Log.e(TAG, "Excepción obteniendo credenciales IVS: ${e.message}", e)
+            }
+        }
+    }
+
+    /**
+     * Maneja las credenciales IVS obtenidas
+     */
+    private fun handleIvsCredentials(ingestUrl: String, streamKey: String, status: String) {
+        Log.d(TAG, "Manejando credenciales IVS:")
+        Log.d(TAG, "- URL de ingesta: $ingestUrl")
+        Log.d(TAG, "- Clave de stream: $streamKey")
+        Log.d(TAG, "- Estado del canal: $status")
+
+        // TODO: Implementar lógica específica según tus necesidades
+        when (status) {
+            "AVAILABLE" -> {
+                // Canal disponible, se puede iniciar streaming
+                Log.d(TAG, "Canal disponible para streaming")
+
+            }
+            "BUSY" -> {
+                // Canal ocupado
+                Log.d(TAG, "Canal ocupado")
+            }
+            else -> {
+                Log.d(TAG, "Estado del canal: $status")
+            }
+        }
+    }
+
+    private suspend fun requestNewChannel() {
+        // ====== NUEVO: Crear canal en backend via Retrofit ======
+        try {
+
+            val nanoId = NanoIdGenerator.randomNanoId(21)
+            var deviceId = firebaseAlertService.getDeviceId()
+            deviceId = "$deviceId-wzyx"
+            val name = "Canal ${Build.MODEL}"
+
+            // Hacer petición en contexto IO
+            val apiResponse: Response<ResponseBody> = withContext(Dispatchers.IO) {
+                val req = StreamingChannelRequest(
+                    id = nanoId,
+                    deviceId = deviceId,
+                    name = name
+                )
+                streamingRepository.createChannel(req)
+            }
+
+            if (apiResponse.isSuccessful) {
+                saveIvsValues(nanoId)
+                val bodyStr = apiResponse.body()?.string()
+                Log.d(TAG, "Streaming channel created successfully: code=${apiResponse.code()}")
+
+            } else {
+                val err = apiResponse.errorBody()?.string()
+                Log.e(TAG, "Failed to create streaming channel: code=${apiResponse.code()} error=$err")
+            }
+        } catch (ex: Exception) {
+            Log.e(TAG, "Error creating streaming channel: ${ex.message}", ex)
         }
     }
 
@@ -1553,7 +1675,66 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         mediaPlayer = null
     }
     */
+
+    /**
+     * Saves the IVS channel ID to SharedPreferences
+     * @param channelId The nano ID of the created IVS channel
+     */
+    private fun saveIvsValues(channelId: String) {
+        try {
+            val sharedPreferences = requireContext().getSharedPreferences("ivs_channel_prefs", Context.MODE_PRIVATE)
+            with(sharedPreferences.edit()) {
+                putString("channel_id", channelId)
+                //putLong("channel_created_at", System.currentTimeMillis())
+                apply()
+            }
+            Log.d(TAG, "IVS Channel ID saved successfully: $channelId")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error saving IVS Channel ID: ${e.message}", e)
+        }
+    }
+    /**
+     * Checks if there's a stored IVS channel ID
+     * @return true if channel ID exists, false otherwise
+     */
+    fun hasStoredIvsChannelId(): Boolean {
+        return getStoredIvsChannelId() != null
+    }
+
+    /**
+     * Gets the stored IVS channel ID from SharedPreferences
+     * @return The stored channel ID or null if not found
+     */
+    private fun getStoredIvsChannelId(): String? {
+        return try {
+            val sharedPreferences = requireContext().getSharedPreferences("ivs_channel_prefs", Context.MODE_PRIVATE)
+            sharedPreferences.getString("channel_id", null)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error retrieving IVS Channel ID: ${e.message}", e)
+            null
+        }
+    }
+
+
+    /**
+     * Clears the stored IVS channel data
+     */
+    private fun clearStoredIvsData() {
+        try {
+            val sharedPreferences = requireContext().getSharedPreferences("ivs_channel_prefs", Context.MODE_PRIVATE)
+            with(sharedPreferences.edit()) {
+                remove("channel_id")
+                remove("channel_created_at")
+                apply()
+            }
+            Log.d(TAG, "IVS Channel data cleared successfully")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error clearing IVS Channel data: ${e.message}", e)
+        }
+    }
 }
+
+
 
 
 
