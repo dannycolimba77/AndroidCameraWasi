@@ -156,6 +156,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
     // ==================== BroadCast Manager ====================
     private lateinit var broadcastManager: BroadcastManager
+
+    // Timer for IVS streaming duration (2 minutes)
+    private var ivsStreamingTimer: CountDownTimer? = null
     private var ivsSurface: Surface? = null
     private var isIVSStreamingEnabled = false
 
@@ -293,6 +296,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         videoIncidentManager?.cleanup()
         cameraBound = false
         broadcastManager.release()
+
+        // Limpiar timer de transmisión IVS
+        ivsStreamingTimer?.cancel()
+        ivsStreamingTimer = null
     }
 
     // ==================== Permission Manager ====================
@@ -686,13 +693,13 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 btnToggleDetectionOverlay.isActivated = state
             }
 
-            btnToggleTransmission.setOnClickListener {
+            /*btnToggleTransmission.setOnClickListener {
                 if (broadcastManager.isStreaming()) {
                     broadcastManager.disconnect()
                 } else {
                     broadcastManager.connect()
                 }
-            }
+            }*/
 
             btnSettings.setOnClickListener {
                 toggleOptionsMenu()
@@ -1291,16 +1298,15 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
      * Maneja las credenciales IVS obtenidas
      */
     private fun handleIvsCredentials(ingestUrl: String, streamKey: String, status: String) {
-        Log.d(TAG, "Manejando credenciales IVS:")
-        Log.d(TAG, "- URL de ingesta: $ingestUrl")
-        Log.d(TAG, "- Clave de stream: $streamKey")
-        Log.d(TAG, "- Estado del canal: $status")
-
+        val finalUrlServer = "rtmps://${ingestUrl}:443/app/"
         // TODO: Implementar lógica específica según tus necesidades
         when (status) {
             "AVAILABLE" -> {
-                // Canal disponible, se puede iniciar streaming
-                Log.d(TAG, "Canal disponible para streaming")
+                broadcastManager.setCredentials("rtmps://2041c88a30de.global-contribute.live-video.net:443/app/","sk_us-east-1_RhSLG3ES98Zb_MivRT07l0xcHdULIVrCZ7p9lw0fn7l")
+                broadcastManager.connect()
+
+                // Iniciar contador de 2 minutos para finalizar transmisión automáticamente
+                startIvsStreamingTimer()
 
             }
             "BUSY" -> {
@@ -1310,6 +1316,78 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             else -> {
                 Log.d(TAG, "Estado del canal: $status")
             }
+        }
+    }
+
+    /**
+     * Inicia el contador de 2 minutos para finalizar automáticamente la transmisión IVS
+     */
+    private fun startIvsStreamingTimer() {
+        // Cancelar timer previo si existe
+        ivsStreamingTimer?.cancel()
+
+        Log.d(TAG, "Iniciando timer de transmisión IVS - 2 minutos")
+
+        // Crear timer de 2 minutos (120000 ms) con intervalos de 1 segundo (1000 ms)
+        ivsStreamingTimer = object : CountDownTimer(120000, 1000) {
+            override fun onTick(millisUntilFinished: Long) {
+                val secondsRemaining = millisUntilFinished / 1000
+                val minutesRemaining = secondsRemaining / 60
+                val secondsInMinute = secondsRemaining % 60
+
+                // Log cada 30 segundos para no saturar el log
+                if (secondsRemaining % 30 == 0L) {
+                    Log.d(TAG, "Tiempo restante de transmisión: ${minutesRemaining}:${String.format("%02d", secondsInMinute)}")
+                }
+            }
+
+            override fun onFinish() {
+                Log.d(TAG, "Timer de transmisión IVS finalizado - Deteniendo transmisión")
+                stopIvsStreaming()
+            }
+        }
+
+        ivsStreamingTimer?.start()
+    }
+
+    /**
+     * Detiene la transmisión IVS y limpia recursos
+     */
+    private fun stopIvsStreaming() {
+        try {
+            if (broadcastManager.isStreaming()) {
+                broadcastManager.disconnect()
+                Log.d(TAG, "Transmisión IVS detenida exitosamente")
+            } else {
+                Log.d(TAG, "La transmisión IVS no estaba activa")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al detener transmisión IVS: ${e.message}", e)
+        } finally {
+            // Cancelar y limpiar el timer
+            ivsStreamingTimer?.cancel()
+            ivsStreamingTimer = null
+        }
+    }
+
+    /**
+     * Función pública para detener manualmente la transmisión IVS desde otras partes del código
+     */
+    fun stopIvsStreamingManually() {
+        Log.d(TAG, "Deteniendo transmisión IVS manualmente")
+        stopIvsStreaming()
+    }
+
+    /**
+     * Verifica si la transmisión IVS está activa
+     * @return true si está transmitiendo, false en caso contrario
+     */
+    fun isIvsStreamingActive(): Boolean {
+        return try {
+            broadcastManager.isStreaming() && ivsStreamingTimer != null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error verificando estado de transmisión IVS: ${e.message}")
+            false
         }
     }
 
@@ -1514,21 +1592,23 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         when (state) {
             BroadcastState.DISCONNECTED, BroadcastState.ERROR -> {
                 isIVSStreamingEnabled = false
-                detectionBinding.btnToggleTransmission.text = "INICIAR TRANSMISIÓN"
+                /*detectionBinding.btnToggleTransmission.text = "INICIAR TRANSMISIÓN"
                 detectionBinding.btnToggleTransmission.backgroundTintList = ColorStateList.valueOf(Color.BLUE)
                 detectionBinding.btnToggleTransmission.isEnabled = true
-                detectionBinding.transmissionProgress.visibility = View.INVISIBLE
+                detectionBinding.transmissionProgress.visibility = View.INVISIBLE*/
             }
             BroadcastState.CONNECTING -> {
-                detectionBinding.btnToggleTransmission.text = "CONECTANDO..."
+                /*detectionBinding.btnToggleTransmission.text = "CONECTANDO..."
                 detectionBinding.btnToggleTransmission.isEnabled = false
-                detectionBinding.transmissionProgress.visibility = View.VISIBLE
+                detectionBinding.transmissionProgress.visibility = View.VISIBLE*/
             }
             BroadcastState.CONNECTED -> {
-                detectionBinding.btnToggleTransmission.text = "DETENER TRANSMISIÓN"
+                /*detectionBinding.btnToggleTransmission.text = "DETENER TRANSMISIÓN"
                 detectionBinding.btnToggleTransmission.backgroundTintList = ColorStateList.valueOf(Color.RED)
                 detectionBinding.btnToggleTransmission.isEnabled = true
-                detectionBinding.transmissionProgress.visibility = View.INVISIBLE
+                detectionBinding.transmissionProgress.visibility = View.INVISIBLE*/
+
+                Toast.makeText(requireContext(), "Transmision Iniciada", Toast.LENGTH_SHORT).show()
                 isIVSStreamingEnabled = true
             }
             else -> { /* Manejar otros estados si es necesario */ }
