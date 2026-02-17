@@ -7,6 +7,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amplifyframework.core.Amplify
+import com.wasiprotect.camerawasi.BuildConfig
 import com.wasiprotect.camerawasi.models.video.VideoIncidentManager
 import com.wasiprotect.camerawasi.services.BackblazeService
 import android.graphics.Rect
@@ -134,7 +135,16 @@ class DetectionViewModel : ViewModel() {
      */
     fun initServiceB2() {
         viewModelScope.launch {
-            backblazeService.initialize()
+            if (!BuildConfig.ENABLE_BACKBLAZE) {
+                Log.d(TAG, "Backblaze disabled by config (ENABLE_BACKBLAZE=false)")
+                return@launch
+            }
+
+            try {
+                backblazeService.initialize()
+            } catch (e: Exception) {
+                Log.e(TAG, "Backblaze initialization skipped: ${e.message}", e)
+            }
         }
     }
 
@@ -144,7 +154,15 @@ class DetectionViewModel : ViewModel() {
      */
     fun getNewUrlUpload() {
         viewModelScope.launch {
-            backblazeService.getUploadUrl()
+            if (!BuildConfig.ENABLE_BACKBLAZE) {
+                return@launch
+            }
+
+            try {
+                backblazeService.getUploadUrl()
+            } catch (e: Exception) {
+                Log.e(TAG, "Backblaze upload URL skipped: ${e.message}", e)
+            }
         }
     }
 
@@ -253,6 +271,13 @@ class DetectionViewModel : ViewModel() {
      * Clears evidence frames after successful upload.
      */
     fun sendToBackblaze() {
+        if (!BuildConfig.ENABLE_BACKBLAZE) {
+            Log.d(TAG, "Backblaze disabled - skipping evidence upload")
+            _evidenceFrames.postValue(emptyList())
+            _frameCounter.postValue(0)
+            return
+        }
+
         val bitmaps = _evidenceFrames.value ?: emptyList()
         if (bitmaps.isEmpty()) {
             Log.d(TAG, "No frames to upload")
