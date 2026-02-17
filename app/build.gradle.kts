@@ -29,6 +29,8 @@ android {
         buildConfigField("String", "APP_KEY_ID", "${props.getProperty("BACKBLAZE_APP_KEY_ID")}")
         buildConfigField("String", "APP_KEY", "${props.getProperty("BACKBLAZE_APP_KEY")}")
         buildConfigField("String", "BUCKET_ID", "${props.getProperty("BACKBLAZE_BUCKET_ID")}")
+        val enableBackblaze = props.getProperty("ENABLE_BACKBLAZE", "false").toBoolean()
+        buildConfigField("boolean", "ENABLE_BACKBLAZE", enableBackblaze.toString())
     }
 
     buildTypes {
@@ -134,6 +136,10 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.aventrix.jnanoid:jnanoid:2.0.0")
 
     // Media3 for video compression
     implementation("androidx.media3:media3-transformer:${media3Version}")

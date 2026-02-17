@@ -36,6 +36,8 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.wasiprotect.camerawasi.core.BackendConstants
+import com.wasiprotect.camerawasi.data.remote.NetworkResult
 import com.wasiprotect.camerawasi.databinding.FragmentDetectionBinding
 import com.wasiprotect.camerawasi.detection.`object`.BaseDetectorHelper
 import com.wasiprotect.camerawasi.detection.`object`.BoundingBox
@@ -50,6 +52,7 @@ import com.wasiprotect.camerawasi.services.AlertDetectionManager
 import com.wasiprotect.camerawasi.services.BackblazeService
 import com.wasiprotect.camerawasi.services.DetectionResult
 import com.wasiprotect.camerawasi.services.FirebaseAlertService
+import com.wasiprotect.camerawasi.BuildConfig
 import com.wasiprotect.camerawasi.viewmodel.DetectionViewModel
 import com.google.android.gms.tasks.TaskExecutors
 import com.google.firebase.FirebaseApp
@@ -61,6 +64,8 @@ import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import com.wasiprotect.camerawasi.services.BroadcastListener
 import com.wasiprotect.camerawasi.services.BroadcastManager
 import com.wasiprotect.camerawasi.services.BroadcastState
+import com.wasiprotect.camerawasi.services.WasiBackendIntegrationService
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -221,6 +226,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     /*private lateinit var personAlertManager: AlertDetectionManager*/
     /*private val personAlertConfig = AlertConfig.personDetection()*/
     private lateinit var firebaseAlertService: FirebaseAlertService
+    private lateinit var wasiBackendIntegrationService: WasiBackendIntegrationService
     private lateinit var pistolAlertManager: AlertDetectionManager
     private lateinit var knifeAlertManager: AlertDetectionManager
     private lateinit var handsUpAlertManager: AlertDetectionManager
@@ -319,6 +325,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         }
 
         firebaseAlertService = FirebaseAlertService(requireContext())
+        wasiBackendIntegrationService = WasiBackendIntegrationService(requireContext())
 
         pistolAlertManager = AlertDetectionManager(
             config = pistolAlertConfig,
@@ -460,6 +467,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     }
 
     private fun uploadCompressedVideo(compressedFile: File) {
+        if (!BuildConfig.ENABLE_BACKBLAZE) {
+            Log.d(TAG, "Backblaze disabled - skipping compressed video upload")
+            return
+        }
+
         lifecycleScope.launch {
             try {
                 val backblaze = BackblazeService()
@@ -542,6 +554,18 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             // Actualiza UI en el hilo principal (observe ya corre en main)
             _detectionBinding?.classDetection?.text = "$className"
         }
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                wasiBackendIntegrationService.syncDeviceRegistrationAndLocation()
+
+                while (true) {
+                    delay(BackendConstants.LOCATION_SYNC_INTERVAL_MS)
+                    wasiBackendIntegrationService.syncDeviceLocationIfNeeded()
+                }
+            }
+        }
+
         viewModel.poseElapsedMs.observe(viewLifecycleOwner){ time ->
             Log.e(TAG, "poseElapsedMs: $time")
             poseInferenceTime = time
@@ -1154,14 +1178,16 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     private fun handleAlertTriggered(detectionResult: DetectionResult) {
         lifecycleScope.launch {
             try {
-                Log.d(TAG, "Alert triggered! Sending to Firebase...")
+                Log.d(TAG, "🚨 Alert triggered! Detected object: ${detectionResult.detectedObject}")
+                Log.d(TAG, "🚨 Frames detected: ${detectionResult.framesDetected}, Confidence: ${detectionResult.confidence}")
 
                 // Check location permission
                 if (!firebaseAlertService.hasLocationPermission()) {
+                    Log.e(TAG, "❌ Location permission not available for Firebase alert")
                     activity?.runOnUiThread {
                         Toast.makeText(
                             requireContext(),
-                            "Location permission required to send alerts",
+                            "Error: Location permission required for alerts",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -1169,6 +1195,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 }
 
                 var documentId: String? = null
+                var backendResult: NetworkResult<Unit>? = null
                 // Check if the detected object is a pistol or knife to set incident active
                 if (detectionResult.detectedObject == "gun" ||
                     detectionResult.detectedObject == "knife" ||
@@ -1177,24 +1204,65 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     ) {
                     viewModel.setIncidentActive(true)
                     viewModel.stopLoopRecordingAndPersist()
+                    Log.d(TAG, "🎬 Incident mode activated, stopping video recording...")
+                    
+                    Log.d(TAG, "📤 Sending alert to Firebase...")
                     documentId = firebaseAlertService.sendAlert(detectionResult)
-                    Log.d(TAG, "Incidencia detectada")
+                    Log.d(TAG, "✅ Firebase - Incident detected. Document ID: $documentId")
                 }
 
+                Log.d(TAG, "📤 Sending anomaly to WasiProtect backend...")
+                backendResult = wasiBackendIntegrationService.reportDetectionAnomaly(
+                    detectionResult.detectedObject
+                )
+                Log.d(TAG, "⏳ Backend response received: $backendResult")
+
                 activity?.runOnUiThread {
+                    // Show Firebase alert notification
                     if (documentId != null) {
-                        Log.d(TAG, "Alert sent successfully! Document ID: $documentId")
+                        Log.d(TAG, "✅ Alert sent successfully to Firebase! Document ID: $documentId")
                         showAlertSentNotification(detectionResult)
                     } else {
-                        Log.e(TAG,"Failed to send alert to Firebase")
+                        Log.e(TAG,"⚠️ Failed to send alert to Firebase")
+                    }
+
+                    // Show backend anomaly response
+                    when (val result = backendResult) {
+                        is NetworkResult.Success -> {
+                            Log.i(TAG, "✅ BACKEND SUCCESS! Anomaly reported successfully")
+                            Toast.makeText(
+                                requireContext(),
+                                "✅ Alert sent to backend successfully!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is NetworkResult.HttpError -> {
+                            Log.e(TAG, "❌ Backend HTTP Error (${result.code}): ${result.message}")
+                            Toast.makeText(
+                                requireContext(),
+                                "⚠️ Backend Error (${result.code}): ${result.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is NetworkResult.NetworkError -> {
+                            Log.e(TAG, "❌ Backend Network Error: ${result.throwable.message}")
+                            Toast.makeText(
+                                requireContext(),
+                                "⚠️ Network Error: ${result.throwable.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        null -> {
+                            Log.w(TAG, "⚠️ Backend result is null")
+                        }
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error sending alert: ${e.message}", e)
+                Log.e(TAG, "❌ Error sending alert: ${e.message}", e)
                 activity?.runOnUiThread {
                     Toast.makeText(
                         requireContext(),
-                        "Error: ${e.message}",
+                        "❌ Error: ${e.message}",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
