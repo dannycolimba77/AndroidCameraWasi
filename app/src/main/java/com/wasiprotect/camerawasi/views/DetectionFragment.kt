@@ -543,7 +543,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             _detectionBinding?.classDetection?.text = "$className"
         }
         viewModel.poseElapsedMs.observe(viewLifecycleOwner){ time ->
-            Log.e(TAG, "poseElapsedMs: $time")
             poseInferenceTime = time
         }
 
@@ -612,6 +611,19 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Error limpiando graphicPoseOverlay: ${e.message}")
+                }
+            }
+        }
+
+        // Observador opcional para el estado del temporizador de alertas
+        viewModel.canSendAlert.observe(viewLifecycleOwner) { canSend ->
+            Log.d(TAG, "Alert timer status: ${if (canSend) "Ready to send" else "In cooldown"}")
+
+            // Opcional: Mostrar en UI el estado del temporizador
+            if (!canSend) {
+                val remainingTime = viewModel.getRemainingCooldownSeconds()
+                if (remainingTime > 0) {
+                    Log.d(TAG, "Alert cooldown: ${remainingTime}s remaining")
                 }
             }
         }
@@ -1152,6 +1164,13 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
      * Handle alert triggered by detection manager
      */
     private fun handleAlertTriggered(detectionResult: DetectionResult) {
+        // Verificar si se puede enviar la alerta (temporizador de cooldown)
+        if (!viewModel.canSendAlertNow()) {
+            val remainingSeconds = viewModel.getRemainingCooldownSeconds()
+            Log.d(TAG, "Alert blocked by cooldown. Remaining time: ${remainingSeconds}s")
+            return
+        }
+
         lifecycleScope.launch {
             try {
                 Log.d(TAG, "Alert triggered! Sending to Firebase...")
@@ -1179,6 +1198,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     viewModel.stopLoopRecordingAndPersist()
                     documentId = firebaseAlertService.sendAlert(detectionResult)
                     Log.d(TAG, "Incidencia detectada")
+
+                    // Marcar que se envió una alerta para activar el temporizador
+                    viewModel.markAlertSent()
                 }
 
                 activity?.runOnUiThread {

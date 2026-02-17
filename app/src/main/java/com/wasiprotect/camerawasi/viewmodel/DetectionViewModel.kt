@@ -98,6 +98,14 @@ class DetectionViewModel : ViewModel() {
     private val _handsUpAlert = MutableLiveData(false)
     val handsUpAlert: LiveData<Boolean> = _handsUpAlert
 
+    // ==================== Alert Timer Control ====================
+
+    private var lastAlertTimestamp: Long = 0L
+    private val alertCooldownMs: Long = 60_000L // 1 minuto en milliseconds
+
+    private val _canSendAlert = MutableLiveData(true)
+    val canSendAlert: LiveData<Boolean> = _canSendAlert
+
     private var handsUpStartTime: Long = 0
     private var lastHandsUpState = false
     private val HANDS_UP_THRESHOLD_MS = 2000L
@@ -569,5 +577,40 @@ class DetectionViewModel : ViewModel() {
     fun clearHandsUpAlert() {
         _handsUpAlert.postValue(false)
         resetHandsUpDetection()
+    }
+
+    // ==================== Alert Timer Management ====================
+
+    /**
+     * Verifica si se puede enviar una alerta basándose en el tiempo transcurrido
+     * desde la última alerta enviada
+     */
+    fun canSendAlertNow(): Boolean {
+        val currentTime = System.currentTimeMillis()
+        return currentTime - lastAlertTimestamp >= alertCooldownMs
+    }
+
+    /**
+     * Registra el envío de una alerta y actualiza el estado
+     */
+    fun markAlertSent() {
+        lastAlertTimestamp = System.currentTimeMillis()
+        _canSendAlert.postValue(false)
+        
+        // Programar la reactivación del envío de alertas después del cooldown
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(alertCooldownMs)
+            _canSendAlert.postValue(true)
+        }
+    }
+
+    /**
+     * Obtiene el tiempo restante para el próximo envío de alerta en segundos
+     */
+    fun getRemainingCooldownSeconds(): Long {
+        val currentTime = System.currentTimeMillis()
+        val elapsed = currentTime - lastAlertTimestamp
+        val remaining = alertCooldownMs - elapsed
+        return if (remaining > 0) remaining / 1000 else 0
     }
 }

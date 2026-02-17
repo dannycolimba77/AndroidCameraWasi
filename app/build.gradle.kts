@@ -142,4 +142,9 @@ dependencies {
     implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
     // Amazon Interactive Video Service
     implementation("com.amazonaws:ivs-broadcast:1.38.0:stages@aar")
+
+    // Retrofit (Cliente HTTP)
+    implementation("com.squareup.retrofit2:retrofit:2.9.0")
+    // Convertidor Gson (Para pasar de JSON a Objetos Kotlin)
+    implementation("com.squareup.retrofit2:converter-gson:2.9.0")
 }
