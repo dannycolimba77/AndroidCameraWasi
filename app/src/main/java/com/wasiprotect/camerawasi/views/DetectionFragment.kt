@@ -1302,7 +1302,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         // TODO: Implementar lógica específica según tus necesidades
         when (status) {
             "AVAILABLE" -> {
-                broadcastManager.setCredentials("rtmps://2041c88a30de.global-contribute.live-video.net:443/app/","sk_us-east-1_RhSLG3ES98Zb_MivRT07l0xcHdULIVrCZ7p9lw0fn7l")
+                broadcastManager.setCredentials(finalUrlServer,streamKey)
                 broadcastManager.connect()
 
                 // Iniciar contador de 2 minutos para finalizar transmisión automáticamente
