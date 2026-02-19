@@ -80,6 +80,7 @@ import android.os.Build
 import com.wasiprotect.camerawasi.repo.StreamingChannelRequest
 import com.wasiprotect.camerawasi.repo.StreamingChannelResponse
 import com.wasiprotect.camerawasi.repo.StreamingRepository
+import com.wasiprotect.camerawasi.services.RabbitManager
 import com.wasiprotect.camerawasi.utils.NanoIdGenerator
 import kotlinx.coroutines.CoroutineScope
 import okhttp3.ResponseBody
@@ -166,6 +167,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     private var ivsStreamingTimer: CountDownTimer? = null
     private var ivsSurface: Surface? = null
     private var isIVSStreamingEnabled = false
+
+    // ==================== RabbitMQ Manager ====================
+    private lateinit var rabbitManager: RabbitManager
 
     private val detectorListener = object : BaseDetectorHelper.DetectorListener {
         override fun onEmpty(detectorType: BaseDetectorHelper.DetectorType) {
@@ -340,6 +344,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         } catch (e: Exception) {
             Log.e(TAG, "Firebase initialization error: ${e.message}")
         }
+
+        rabbitManager = RabbitManager()
+        rabbitManager.startService()
 
         firebaseAlertService = FirebaseAlertService(requireContext())
         wasiBackendIntegrationService = WasiBackendIntegrationService(requireContext())
@@ -1343,7 +1350,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                         val streamKey = channelData.streamKey
                         val status = channelData.status
 
-                        Log.d(TAG, "Credenciales obtenidas exitosamente:")
+                        Log.d(TAG, "Credenciales obtenidas exitosamente: ${ingestUrl}")
 
                         handleIvsCredentials(ingestUrl, streamKey, status)
 

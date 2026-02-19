@@ -153,4 +153,6 @@ dependencies {
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     // Convertidor Gson (Para pasar de JSON a Objetos Kotlin)
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
+
+    implementation("com.rabbitmq:amqp-client:5.21.0")
 }
