@@ -78,11 +78,10 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import android.os.Build
 import com.wasiprotect.camerawasi.repo.StreamingChannelRequest
-import com.wasiprotect.camerawasi.repo.StreamingChannelResponse
 import com.wasiprotect.camerawasi.repo.StreamingRepository
 import com.wasiprotect.camerawasi.services.RabbitManager
 import com.wasiprotect.camerawasi.utils.NanoIdGenerator
-import kotlinx.coroutines.CoroutineScope
+import com.wasiprotect.camerawasi.viewmodel.StreamingEvent
 import okhttp3.ResponseBody
 import retrofit2.Response
 
@@ -289,6 +288,31 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         initServices()
         setUpListeners()
         setUpObservers()
+        observeStreamingEvents()
+    }
+
+    private fun observeStreamingEvents() {
+        viewModel.streamingEvent.observe(viewLifecycleOwner) { event ->
+            when (event) {
+                is StreamingEvent.Started -> {
+                    handleStreamingStarted(event.channelId, event.ingestUrl)
+                    viewModel.clearStreamingEvent() // Limpiar después de procesar
+                }
+                is StreamingEvent.Stopped -> {
+                    /*handleStreamingStopped()
+                    viewModel.clearStreamingEvent()*/
+                }
+                null -> { /* Evento limpiado */ }
+            }
+        }
+    }
+
+    private fun handleStreamingStarted(
+        channelId: String?,
+        ingestUrl: String?
+    ) {
+        Log.d(TAG, "Streaming started. ChannelId: $channelId, IngestUrl: $ingestUrl")
+        requestIvsCredentials(channelId, ingestUrl)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -347,6 +371,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
         rabbitManager = RabbitManager()
         rabbitManager.startService()
+        rabbitManager.streamingEventListener = viewModel.streamingEventListener
 
         firebaseAlertService = FirebaseAlertService(requireContext())
         wasiBackendIntegrationService = WasiBackendIntegrationService(requireContext())
@@ -1264,8 +1289,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     requestNewChannel()
                 }
 
-                requestIvsCredentials()
-
                 Log.d(TAG, "📤 Sending anomaly to WasiProtect backend...")
                 backendResult = wasiBackendIntegrationService.reportDetectionAnomaly(
                     detectionResult.detectedObject
@@ -1325,13 +1348,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         }
     }
 
-    private fun requestIvsCredentials() {
+    private fun requestIvsCredentials(channelId: String?, ingestUrl: String?){
         lifecycleScope.launch {
             try {
-                // Obtener el ID del canal almacenado
-                var channelId = getStoredIvsChannelId()
-                channelId = "erAd_iNPEihQp7YNeiIFA"
-                if (channelId.isNullOrEmpty()) {
+                if (channelId.isNullOrEmpty() || ingestUrl.isNullOrEmpty()) {
                     Log.e(TAG, "No hay canal IVS almacenado. Crea un canal primero.")
                     return@launch
                 }
@@ -1344,13 +1364,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
                 if (apiResponse.isSuccessful) {
                     val channelData = apiResponse.body()
-
                     if (channelData != null) {
-                        val ingestUrl = channelData.ingestUrl
                         val streamKey = channelData.streamKey
                         val status = channelData.status
 
-                        Log.d(TAG, "Credenciales obtenidas exitosamente: ${ingestUrl}")
+                        Log.d(TAG, "Credenciales obtenidas exitosamente")
 
                         handleIvsCredentials(ingestUrl, streamKey, status)
 
@@ -1373,16 +1391,13 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
      * Maneja las credenciales IVS obtenidas
      */
     private fun handleIvsCredentials(ingestUrl: String, streamKey: String, status: String) {
-        val finalUrlServer = "rtmps://${ingestUrl}:443/app/"
-        // TODO: Implementar lógica específica según tus necesidades
         when (status) {
-            "AVAILABLE" -> {
-                broadcastManager.setCredentials(finalUrlServer,streamKey)
+            "STREAMING" -> {
+                val finalURL = "rtmps://${ingestUrl}:443/app/"
+                broadcastManager.setCredentials(finalURL,streamKey)
                 broadcastManager.connect()
-
-                // Iniciar contador de 2 minutos para finalizar transmisión automáticamente
-                startIvsStreamingTimer()
-
+                // Iniciar contador de minutos para finalizar transmisión automáticamente
+                timerToStopStream(5L)
             }
             "BUSY" -> {
                 // Canal ocupado
@@ -1395,16 +1410,16 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     }
 
     /**
-     * Inicia el contador de 2 minutos para finalizar automáticamente la transmisión IVS
+     * Inicia el contador de n minutos para finalizar automáticamente la transmisión IVS
      */
-    private fun startIvsStreamingTimer() {
+    private fun timerToStopStream(minutes: Long) {
         // Cancelar timer previo si existe
         ivsStreamingTimer?.cancel()
 
-        Log.d(TAG, "Iniciando timer de transmisión IVS - 2 minutos")
+        Log.d(TAG, "Iniciando timer de transmisión IVS - $minutes minutos")
 
-        // Crear timer de 2 minutos (120000 ms) con intervalos de 1 segundo (1000 ms)
-        ivsStreamingTimer = object : CountDownTimer(120000, 1000) {
+        // Crear timer de n minutos con intervalos de 1 segundo (1000 ms)
+        ivsStreamingTimer = object : CountDownTimer((60000*minutes), 1000) {
             override fun onTick(millisUntilFinished: Long) {
                 val secondsRemaining = millisUntilFinished / 1000
                 val minutesRemaining = secondsRemaining / 60
@@ -1417,8 +1432,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             }
 
             override fun onFinish() {
-                Log.d(TAG, "Timer de transmisión IVS finalizado - Deteniendo transmisión")
-                stopIvsStreaming()
+                if (isIVSStreamingEnabled){
+                    Log.d(TAG, "Timer de transmisión IVS finalizado - Deteniendo transmisión")
+                    stopIvsStreaming()
+                }
             }
         }
 

@@ -30,22 +30,6 @@ class MainActivity : AppCompatActivity() {
             .findFragmentById(R.id.fragment_container) as NavHostFragment
         navController = navHostFragment.navController
 
-        // Si se desea agregar un ActionBar con soporte de navegación
-        //NavigationUI.setupActionBarWithNavController(this, navController)
-
-        /*val dispatcher = onBackPressedDispatcher
-
-        // Handle the back button event
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
-                    // Workaround for Android Q memory leak issue in IRequestFinishCallback$Stub.
-                    // (https://issuetracker.google.com/issues/139738913)
-                    finishAfterTransition()
-                }
-            }
-        }
-        dispatcher.addCallback(this, callback)*/
         // Function to initialize Amplify framework (AWS)
         /*try {
             Amplify.addPlugin(AWSCognitoAuthPlugin())

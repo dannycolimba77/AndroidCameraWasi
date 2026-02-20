@@ -136,8 +136,6 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
-    implementation("com.squareup.retrofit2:retrofit:2.11.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("com.aventrix.jnanoid:jnanoid:2.0.0")
 
@@ -151,7 +149,6 @@ dependencies {
 
     // Retrofit (Cliente HTTP)
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
-    // Convertidor Gson (Para pasar de JSON a Objetos Kotlin)
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
 
     implementation("com.rabbitmq:amqp-client:5.21.0")

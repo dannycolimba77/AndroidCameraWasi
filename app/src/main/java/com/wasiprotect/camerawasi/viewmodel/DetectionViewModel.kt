@@ -11,6 +11,7 @@ import com.wasiprotect.camerawasi.BuildConfig
 import com.wasiprotect.camerawasi.models.video.VideoIncidentManager
 import com.wasiprotect.camerawasi.services.BackblazeService
 import android.graphics.Rect
+import com.wasiprotect.camerawasi.services.RabbitManager
 import org.tensorflow.lite.task.vision.detector.Detection
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +127,30 @@ class DetectionViewModel : ViewModel() {
     private var poseAlertSent: Boolean = false
     private var poseLastAlertTime: Long = 0L
     private val POSE_ALERT_COOLDOWN_MS: Long = 10_000L
+
+    // LiveData para notificar al Fragment
+    private val _streamingCredentials = MutableLiveData<StreamingCredentials?>()
+    val streamingCredentials: LiveData<StreamingCredentials?> = _streamingCredentials
+
+    private val _streamingEvent = MutableLiveData<StreamingEvent?>()
+    val streamingEvent: LiveData<StreamingEvent?> = _streamingEvent
+
+    // Implementar el listener
+    val streamingEventListener = object : RabbitManager.StreamingEventListener {
+        override fun onStreamingStarted(channelId: String?, ingestUrl: String?) {
+            _streamingEvent.postValue(
+                StreamingEvent.Started(channelId, ingestUrl)
+            )
+        }
+
+        override fun onStreamingStopped() {
+            _streamingEvent.postValue(StreamingEvent.Stopped)
+        }
+    }
+
+    fun clearStreamingEvent() {
+        _streamingEvent.postValue(null)
+    }
 
     // ==================== Initialization ====================
 
@@ -638,4 +663,14 @@ class DetectionViewModel : ViewModel() {
         val remaining = alertCooldownMs - elapsed
         return if (remaining > 0) remaining / 1000 else 0
     }
+}
+
+data class StreamingCredentials(
+    val channelId: String?,
+    val ingestUrl: String?
+)
+
+sealed class StreamingEvent {
+    data class Started(val channelId: String?, val ingestUrl: String?) : StreamingEvent()
+    object Stopped : StreamingEvent()
 }

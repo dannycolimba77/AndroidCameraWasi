@@ -5,13 +5,19 @@ import com.rabbitmq.client.*
 import kotlinx.coroutines.*
 import java.util.UUID
 
+
 class RabbitManager {
+
+    interface StreamingEventListener {
+        fun onStreamingStarted(channelId: String?, ingestUrl: String?)
+        fun onStreamingStopped()
+    }
     companion object{
         private var TAG = "RabbitManager"
     }
 
     private var serviceJob: Job? = null
-
+    var streamingEventListener: StreamingEventListener? = null
     fun startService() {
         Log.d(TAG, "Solicitando inicio del servicio RabbitMQ...")
         serviceJob = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -135,10 +141,14 @@ class RabbitManager {
             return
         }
 
+        // Extraer el id de attributes
+        val channelId = extractFromAttributes(json, "id")
+        Log.d(TAG, "ID extraído de attributes: $channelId")
+
         when {
             json.contains("monitoring.streaming_channel.streaming_started") -> {
-                Log.i(TAG, "Evento de streaming iniciado detectado")
-                onStreamingStarted(json)
+                Log.i(TAG, "Evento de streaming iniciado detectado - ID: $channelId")
+                onStreamingStarted(json, channelId)
             }
 
             json.contains("monitoring.streaming_channel.streaming_stopped") -> {
@@ -152,11 +162,12 @@ class RabbitManager {
         }
     }
 
-    private fun onStreamingStarted(json: String) {
+    private fun onStreamingStarted(json: String, channelId: String?) {
         val ingest = extract(json, "ingestUrl")
         val playback = extract(json, "playbackUrl")
-        Log.i(TAG, "Iniciando streaming - ingest: $ingest, playback: $playback")
-        startStreaming(ingest, playback)
+        // Notificar al listener (ViewModel)
+        streamingEventListener?.onStreamingStarted(channelId, ingest)
+        Log.i(TAG, "Iniciando streaming - ID: $channelId, ingest: $ingest, playback: $playback")
     }
 
     private fun onStreamingStopped(json: String) {
@@ -177,5 +188,43 @@ class RabbitManager {
     private fun extract(json: String, key: String): String? {
         val r = Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"")
         return r.find(json)?.groupValues?.getOrNull(1)
+    }
+
+    private fun extractFromAttributes(json: String, key: String): String? {
+        // Buscar el objeto attributes completo, incluyendo objetos anidados
+        val attributesRegex = Regex("\"attributes\"\\s*:\\s*\\{")
+        val attributesStart = attributesRegex.find(json)?.range?.last ?: return null
+
+        // Encontrar el final del objeto attributes contando llaves
+        var braceCount = 1
+        var currentIndex = attributesStart + 1
+        var attributesEnd = -1
+
+        while (currentIndex < json.length && braceCount > 0) {
+            when (json[currentIndex]) {
+                '{' -> braceCount++
+                '}' -> {
+                    braceCount--
+                    if (braceCount == 0) {
+                        attributesEnd = currentIndex
+                    }
+                }
+            }
+            currentIndex++
+        }
+
+        if (attributesEnd == -1) return null
+
+        // Extraer el contenido completo de attributes
+        val attributesContent = json.substring(attributesStart + 1, attributesEnd)
+        Log.d(TAG, "Contenido de attributes extraído: $attributesContent")
+
+        // Buscar la clave específica dentro de attributes
+        val keyRegex = Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"")
+        val keyMatch = keyRegex.find(attributesContent)
+        val result = keyMatch?.groupValues?.getOrNull(1)
+
+        Log.d(TAG, "Valor de '$key' extraído de attributes: $result")
+        return result
     }
 }
