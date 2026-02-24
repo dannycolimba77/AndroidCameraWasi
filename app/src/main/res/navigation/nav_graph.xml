@@ -3,21 +3,20 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/nav_graph"
-    app:startDestination="@id/permissionFragment">
+    app:startDestination="@id/onboardingFragment">
 
+    <fragment
+        android:id="@+id/onboardingFragment"
+        android:name="com.wasiprotect.camerawasi.views.OnboardingFragment"
+        android:label="Onboarding"
+        tools:layout="@layout/fragment_onboarding" >
+        <action
+            android:id="@+id/action_onboardingFragment_to_detectionFragment"
+            app:destination="@id/detectionFragment" />
+    </fragment>
     <fragment
         android:id="@+id/detectionFragment"
         android:name="com.wasiprotect.camerawasi.views.DetectionFragment"
         android:label="fragment_detection"
         tools:layout="@layout/fragment_detection" />
-    <fragment
-        android:id="@+id/permissionFragment"
-        android:name="com.wasiprotect.camerawasi.views.PermissionFragment"
-        android:label="PermissionFragment" >
-        <action
-            android:id="@+id/action_permissionFragment_to_detectionFragment"
-            app:destination="@id/detectionFragment"
-            app:popUpTo="@id/permissionFragment"
-            app:popUpToInclusive="true"/>
-    </fragment>
 </navigation>

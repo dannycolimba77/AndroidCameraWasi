@@ -5,9 +5,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.commit
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
 import com.wasiprotect.camerawasi.databinding.ActivityMainBinding
+import com.wasiprotect.camerawasi.views.OnboardingFragment
 
 class MainActivity : AppCompatActivity() {
 
@@ -25,10 +27,21 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-
         val navHostFragment = supportFragmentManager
             .findFragmentById(R.id.fragment_container) as NavHostFragment
         navController = navHostFragment.navController
+
+        // Mostrar Onboarding si no se completó
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val onboardingCompleted = prefs.getBoolean("onboarding_completed", false)
+        if (!onboardingCompleted) {
+            try {
+                // Ajusta R.id.fragment_container al id de tu NavHostFragment / contenedor si es distinto
+                supportFragmentManager.commit {
+                    add(R.id.fragment_container, OnboardingFragment(), "onboarding_fragment")
+                }
+            } catch (_: Exception) { /* safe fallback */ }
+        }
 
         // Function to initialize Amplify framework (AWS)
         /*try {
@@ -39,6 +52,16 @@ class MainActivity : AppCompatActivity() {
         } catch (error: AmplifyException) {
             Log.e("AmplifyInit", "Error initializing Amplify", error)
         }*/
+    }
+
+    // Nuevo: permitir que el Onboarding solicite navegación al NavHost hacia Detection
+    fun navigateFromOnboardingToDetection() {
+        try {
+            // Usa la acción definida en nav_graph.xml
+            navController.navigate(R.id.action_onboardingFragment_to_detectionFragment)
+        } catch (e: Exception) {
+            // safe fallback si algo falla con la navegación
+        }
     }
 
     override fun onSupportNavigateUp(): Boolean {
