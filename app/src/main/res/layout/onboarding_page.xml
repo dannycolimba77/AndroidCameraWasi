@@ -1,33 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:orientation="vertical"
-    android:gravity="center"
-    android:padding="24dp"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="32dp"
+    android:background="@android:color/white">
+
+    <ImageView
+        android:id="@+id/onboard_image"
+        android:layout_width="300dp"
+        android:layout_height="300dp"
+        android:layout_marginBottom="25dp"
+        android:adjustViewBounds="true"
+        android:contentDescription="@null"
+        android:src="@drawable/community" />
 
     <TextView
         android:id="@+id/onboard_title"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Título"
-        android:textSize="22sp"
+        android:gravity="center"
+        android:text="Tu hogar protegido"
+        android:textColor="#163257"
+        android:textSize="25sp"
         android:textStyle="bold"
         android:layout_marginBottom="12dp" />
 
     <TextView
         android:id="@+id/onboard_desc"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Descripción"
-        android:textSize="16sp"
-        android:layout_marginBottom="24dp" />
+        android:gravity="center"
+        android:lineSpacingExtra="4dp"
+        android:text="Seguridad inteligente utilizando la cámara de tu dispositivo móvil como vigilante."
+        android:textColor="#5A677D"
+        android:justificationMode="inter_word"
+        android:layout_marginBottom="25dp" />
 
     <Button
         android:id="@+id/onboard_btn_action"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Siguiente" />
+        android:layout_width="200dp"
+        android:layout_height="60dp"
+        android:text="Siguiente"
+        android:textAllCaps="false"
+        android:textSize="16sp"
+        android:textColor="@android:color/white"
+        android:backgroundTint="#163257"
+        app:cornerRadius="30dp" />
 
 </LinearLayout>
-

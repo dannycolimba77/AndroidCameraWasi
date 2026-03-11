@@ -117,15 +117,14 @@ class OnboardingFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         val pages = listOf(
-            OnboardingPage("Bienvenido a CameraWasi", "Una alternativa tecnológica para proteger a la comunidad de la inseguridad", false),
+            OnboardingPage("Tu Hogar Protegido", "Seguridad inteligente utilizando la cámara de tu dispositivo móvil como vigilante.", false),
             OnboardingPage(
                 "Características",
                 // Descripción resumida y mejor redactada para la segunda página
-                "• Detecta anomalías relacionadas con armas de fuego y armas blancas\n" +
-                "• Reconoce movimientos corporales asociados a situaciones de riesgo\n" +
-                "• Valida eventos para reducir falsos positivos y mejorar la precisión\n" +
-                "• Envía alertas inmediatas a dispositivos WasiProtect cercanos\n" +
-                "• Guarda evidencia automáticamente (video y fotos)",
+                "• Detecta anomalías relacionadas con armas de fuego y armas .\n" +
+                "• Reconoce movimientos corporales asociados a situaciones de riesgo.\n" +
+                "• Envía alertas inmediatas a dispositivos WasiProtect cercanos.\n" +
+                "• Guarda evidencia automáticamente (video y fotos).",
                 false
             ),
             OnboardingPage("Permisos", "Para el correcto funcionamiento necesitamos cámara, audio y ubicación.", true)

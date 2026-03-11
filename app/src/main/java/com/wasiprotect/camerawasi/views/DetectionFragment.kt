@@ -311,7 +311,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         channelId: String?,
         ingestUrl: String?
     ) {
-        Log.d(TAG, "Streaming started. ChannelId: $channelId, IngestUrl: $ingestUrl")
         requestIvsCredentials(channelId, ingestUrl)
     }
 
@@ -452,7 +451,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             try {
                 val processor = PoseClassifierProcessor(requireContext().applicationContext, true)
                 poseClassifierProcessor = processor
-                Log.d(TAG, "PoseClassifierProcessor inicializado en background")
             } catch (e: Exception) {
                 Log.e(TAG, "Pose classifier init error async: ${e.message}", e)
                 poseClassifierProcessor = null
@@ -477,9 +475,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         // Obtener el Surface de IVS donde se enviarán los frames desde ImageAnalysis
         ivsSurface = broadcastManager.setupDeviceCamera()
 
-        if (ivsSurface != null) {
-            Log.d("StreamingFragment", "Surface de IVS obtenido correctamente. Frames serán enviados via ImageAnalysis")
-        } else {
+        if (ivsSurface == null) {
             Log.e("StreamingFragment", "No se pudo obtener el Surface de IVS")
             Toast.makeText(requireContext(), "Error al configurar el streaming", Toast.LENGTH_SHORT).show()
         }
@@ -520,7 +516,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
     private fun uploadCompressedVideo(compressedFile: File) {
         if (!BuildConfig.ENABLE_BACKBLAZE) {
-            Log.d(TAG, "Backblaze disabled - skipping compressed video upload")
             return
         }
 
@@ -533,9 +528,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                         Log.e(TAG, "File to upload does not exist: ${compressedFile.absolutePath}")
                         return@withContext null
                     }
-
-                    val sizeMb = compressedFile.length().toDouble() / (1024.0 * 1024.0)
-                    Log.d(TAG, "Starting upload. Name: ${compressedFile.name}, Size: ${String.format("%.2f", sizeMb)} MB")
 
                     try {
                         backblaze.getUploadUrl()
@@ -552,9 +544,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     }
                 }
 
-                if (!fileId.isNullOrBlank()) {
-                    Log.d(TAG, "Video upload successful. FileId: $fileId")
-                } else {
+                if (fileId.isNullOrBlank()) {
                     val sizeMb = compressedFile.length().toDouble() / (1024.0 * 1024.0)
                     Log.e(TAG, "Failed to upload video - fileId null. Name: ${compressedFile.name}, Size: ${String.format("%.2f", sizeMb)} MB")
                 }
@@ -693,14 +683,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
         // Observador opcional para el estado del temporizador de alertas
         viewModel.canSendAlert.observe(viewLifecycleOwner) { canSend ->
-            Log.d(TAG, "Alert timer status: ${if (canSend) "Ready to send" else "In cooldown"}")
-
             // Opcional: Mostrar en UI el estado del temporizador
             if (!canSend) {
                 val remainingTime = viewModel.getRemainingCooldownSeconds()
-                if (remainingTime > 0) {
-                    Log.d(TAG, "Alert cooldown: ${remainingTime}s remaining")
-                }
+                // Alert in cooldown period
             }
         }
     }
@@ -830,15 +816,12 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
     private fun tryStartVideoRecording() {
         if (videoIncidentManager == null) {
-            Log.d(TAG, "videoIncidentManager not ready yet")
             return
         }
         if (!hasAudioAndCameraPermissions()) {
-            Log.d(TAG, "Missing audio/camera permissions; request launched")
             return
         }
         if (viewModel.configPreviewEnabled.value != true) {
-            Log.d(TAG, "Preview is disabled - skipping video recording")
             return
         }
         lifecycleScope.launch {
@@ -859,7 +842,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             //stopRecording()
             viewModel.sendToBackblaze()
             viewModel.setIncidentActive(false)
-            Log.d(TAG, "Stopping recording and sending frames")
             /*if (!recordedFilePath.isNullOrEmpty()) {
                 // *dlt sendRecording()
             }*/
@@ -999,8 +981,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             if (!cameraBound) {
                 cameraBound = true
                 tryStartVideoRecording()
-            } else {
-                Log.d(TAG, "Camera already bound; skipping tryStartVideoRecording()")
             }
         } catch (exc: Exception) {
             Log.e(TAG, "Use case binding failed", exc)
@@ -1242,16 +1222,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     private fun handleAlertTriggered(detectionResult: DetectionResult) {
         // Verificar si se puede enviar la alerta (temporizador de cooldown)
         if (!viewModel.canSendAlertNow()) {
-            val remainingSeconds = viewModel.getRemainingCooldownSeconds()
-            Log.d(TAG, "Alert blocked by cooldown. Remaining time: ${remainingSeconds}s")
             return
         }
 
         lifecycleScope.launch {
             try {
-                Log.d(TAG, "🚨 Alert triggered! Detected object: ${detectionResult.detectedObject}")
-                Log.d(TAG, "🚨 Frames detected: ${detectionResult.framesDetected}, Confidence: ${detectionResult.confidence}")
-
                 // Check location permission
                 if (!firebaseAlertService.hasLocationPermission()) {
                     Log.e(TAG, "❌ Location permission not available for Firebase alert")
@@ -1275,11 +1250,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     ) {
                     viewModel.setIncidentActive(true)
                     viewModel.stopLoopRecordingAndPersist()
-                    Log.d(TAG, "🎬 Incident mode activated, stopping video recording...")
-                    
-                    Log.d(TAG, "📤 Sending alert to Firebase...")
+
                     documentId = firebaseAlertService.sendAlert(detectionResult)
-                    Log.d(TAG, "✅ Firebase - Incident detected. Document ID: $documentId")
 
                     // Marcar que se envió una alerta para activar el temporizador
                     viewModel.markAlertSent()
@@ -1289,16 +1261,13 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     requestNewChannel()
                 }
 
-                Log.d(TAG, "📤 Sending anomaly to WasiProtect backend...")
                 backendResult = wasiBackendIntegrationService.reportDetectionAnomaly(
                     detectionResult.detectedObject
                 )
-                Log.d(TAG, "⏳ Backend response received: $backendResult")
 
                 activity?.runOnUiThread {
                     // Show Firebase alert notification
                     if (documentId != null) {
-                        Log.d(TAG, "✅ Alert sent successfully to Firebase! Document ID: $documentId")
                         showAlertSentNotification(detectionResult)
                     } else {
                         Log.e(TAG,"⚠️ Failed to send alert to Firebase")
@@ -1307,7 +1276,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     // Show backend anomaly response
                     when (val result = backendResult) {
                         is NetworkResult.Success -> {
-                            Log.i(TAG, "✅ BACKEND SUCCESS! Anomaly reported successfully")
                             Toast.makeText(
                                 requireContext(),
                                 "✅ Alert sent to backend successfully!",
@@ -1356,8 +1324,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     return@launch
                 }
 
-                Log.d(TAG, "Solicitando credenciales para canal ID: $channelId")
-
                 val apiResponse = withContext(Dispatchers.IO) {
                     streamingRepository.getChannelCredentials(channelId)
                 }
@@ -1368,7 +1334,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                         val streamKey = channelData.streamKey
                         val status = channelData.status
 
-                        Log.d(TAG, "Credenciales obtenidas exitosamente")
 
                         handleIvsCredentials(ingestUrl, streamKey, status)
 
@@ -1401,10 +1366,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             }
             "BUSY" -> {
                 // Canal ocupado
-                Log.d(TAG, "Canal ocupado")
             }
             else -> {
-                Log.d(TAG, "Estado del canal: $status")
+                // Canal en otro estado
             }
         }
     }
@@ -1416,24 +1380,14 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         // Cancelar timer previo si existe
         ivsStreamingTimer?.cancel()
 
-        Log.d(TAG, "Iniciando timer de transmisión IVS - $minutes minutos")
-
         // Crear timer de n minutos con intervalos de 1 segundo (1000 ms)
         ivsStreamingTimer = object : CountDownTimer((60000*minutes), 1000) {
             override fun onTick(millisUntilFinished: Long) {
-                val secondsRemaining = millisUntilFinished / 1000
-                val minutesRemaining = secondsRemaining / 60
-                val secondsInMinute = secondsRemaining % 60
-
-                // Log cada 30 segundos para no saturar el log
-                if (secondsRemaining % 30 == 0L) {
-                    Log.d(TAG, "Tiempo restante de transmisión: ${minutesRemaining}:${String.format("%02d", secondsInMinute)}")
-                }
+                // Timer running
             }
 
             override fun onFinish() {
                 if (isIVSStreamingEnabled){
-                    Log.d(TAG, "Timer de transmisión IVS finalizado - Deteniendo transmisión")
                     stopIvsStreaming()
                 }
             }
@@ -1449,9 +1403,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         try {
             if (broadcastManager.isStreaming()) {
                 broadcastManager.disconnect()
-                Log.d(TAG, "Transmisión IVS detenida exitosamente")
-            } else {
-                Log.d(TAG, "La transmisión IVS no estaba activa")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error al detener transmisión IVS: ${e.message}", e)
@@ -1466,7 +1417,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
      * Función pública para detener manualmente la transmisión IVS desde otras partes del código
      */
     fun stopIvsStreamingManually() {
-        Log.d(TAG, "Deteniendo transmisión IVS manualmente")
         stopIvsStreaming()
     }
 
@@ -1505,7 +1455,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             if (apiResponse.isSuccessful) {
                 saveIvsValues(nanoId)
                 val bodyStr = apiResponse.body()?.string()
-                Log.d(TAG, "Streaming channel created successfully: code=${apiResponse.code()}")
 
             } else {
                 val err = apiResponse.errorBody()?.string()
@@ -1620,7 +1569,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         }
         bindCameraUseCases()
         tryStartVideoRecording()
-        Log.d(TAG, "Video saving enabled")
     }
 
     private fun disableVideoSaving() {
@@ -1629,7 +1577,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         try {
             viewModel.stopLoopRecordingAndPersist()
         } catch (e: Exception) {
-            Log.d(TAG, "No stop method in ViewModel or already stopped: ${e.message}")
+            // ...existing code...
         }
         try {
             videoIncidentManager?.cleanup()
@@ -1639,8 +1587,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             videoIncidentManager = null
         }
         bindCameraUseCases()
-
-        Log.d(TAG, "Video saving disabled and VideoIncidentManager cleaned up")
     }
 
     /**
@@ -1860,7 +1806,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 //putLong("channel_created_at", System.currentTimeMillis())
                 apply()
             }
-            Log.d(TAG, "IVS Channel ID saved successfully: $channelId")
         } catch (e: Exception) {
             Log.e(TAG, "Error saving IVS Channel ID: ${e.message}", e)
         }
@@ -1899,7 +1844,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 remove("channel_created_at")
                 apply()
             }
-            Log.d(TAG, "IVS Channel data cleared successfully")
         } catch (e: Exception) {
             Log.e(TAG, "Error clearing IVS Channel data: ${e.message}", e)
         }
