@@ -907,10 +907,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                         bitmapBuffer = createBitmap(image.width, image.height)
                         frameRotation = image.imageInfo.rotationDegrees
                         Log.e(TAG, "Rotation: $frameRotation")
-                        if (frameRotation != 90){
-                            _graphicPoseOverlay!!.setImageSourceInfo(image.width, image.height, false)
-                        }else{
+                        // Para rotaciones de 90/270 el sistema intercambia ancho/alto.
+                        if (frameRotation == 90 || frameRotation == 270) {
                             _graphicPoseOverlay!!.setImageSourceInfo(image.height, image.width, false)
+                        } else {
+                            _graphicPoseOverlay!!.setImageSourceInfo(image.width, image.height, false)
                         }
                     }
                     image.use { bitmapBuffer.copyPixelsFromBuffer(image.planes[0].buffer) }
@@ -918,18 +919,19 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                         val matrix = Matrix().apply {
                             postRotate(frameRotation.toFloat())
                         }
-                        if(frameRotation != 90){
-                            Bitmap.createBitmap(
-                                bitmapBuffer, 0, 0, bitmapBuffer.height, bitmapBuffer.width,
-                                matrix, true
-                            )
-                        }else{
-                            Bitmap.createBitmap(
-                                bitmapBuffer, 0, 0, bitmapBuffer.width, bitmapBuffer.height,
-                                matrix, true
-                            )
-                        }
-
+                        // Recortar la región completa del bitmap base.
+                        // Importante: los parámetros (x, y, width, height) deben estar dentro de
+                        // los límites del bitmap origen, o Android lanza:
+                        // "y + height must be <= bitmap.height()"
+                        Bitmap.createBitmap(
+                            bitmapBuffer,
+                            0,
+                            0,
+                            bitmapBuffer.width,
+                            bitmapBuffer.height,
+                            matrix,
+                            true
+                        )
                     } else {
                         bitmapBuffer
                     }
@@ -946,8 +948,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                             viewModel.processEvidenceFrame(finalBitmap)
                         }
                     }
-                    // Liberar recursos
-                    finalBitmap.recycle()
+                    // Liberar recursos solo si generamos un bitmap nuevo.
+                    if (finalBitmap !== bitmapBuffer) {
+                        finalBitmap.recycle()
+                    }
                 }
             }
 
