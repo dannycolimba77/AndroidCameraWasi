@@ -3,6 +3,8 @@ package com.wasiprotect.camerawasi.views
 import android.Manifest
 import android.R
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -77,6 +79,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import android.os.Build
+import com.wasiprotect.camerawasi.data.local.DeviceIdentityDataSource
 import com.wasiprotect.camerawasi.repo.StreamingChannelRequest
 import com.wasiprotect.camerawasi.repo.StreamingRepository
 import com.wasiprotect.camerawasi.services.RabbitManager
@@ -84,6 +87,8 @@ import com.wasiprotect.camerawasi.utils.NanoIdGenerator
 import com.wasiprotect.camerawasi.viewmodel.StreamingEvent
 import okhttp3.ResponseBody
 import retrofit2.Response
+import java.security.SecureRandom
+import kotlin.concurrent.thread
 
 /**
  * Main fragment for real-time object detection and incident management.
@@ -169,6 +174,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
     // ==================== RabbitMQ Manager ====================
     private lateinit var rabbitManager: RabbitManager
+    private lateinit var deviceId: String
+    private var streamLink = ""
 
     private val detectorListener = object : BaseDetectorHelper.DetectorListener {
         override fun onEmpty(detectorType: BaseDetectorHelper.DetectorType) {
@@ -311,7 +318,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         channelId: String?,
         ingestUrl: String?
     ) {
-        requestIvsCredentials(channelId, ingestUrl)
+        //requestIvsCredentials(channelId)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -746,6 +753,46 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             btnSettings.setOnClickListener {
                 toggleOptionsMenu()
             }
+            btnStreamLink.setOnClickListener {
+                if (streamLink.isNotEmpty()) {
+                    // Copiar streamLink al portapapeles
+                    val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val clip = ClipData.newPlainText("Stream Link", streamLink)
+                    clipboard.setPrimaryClip(clip)
+                    btnStreamLink.isEnabled = true
+                    Toast.makeText(requireContext(), "Enlace de stream copiado al portapapeles", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(requireContext(), "No se ha establecido una URL de transmisión", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private suspend fun createChannel(): Boolean {
+        return try {
+            val nanoId = NanoIdGenerator.randomNanoId(21)
+            val name = "Canal_${Build.MODEL}"
+            
+            val response = streamingRepository.createChannel(
+                StreamingChannelRequest(
+                    id = nanoId,
+                    deviceId = deviceId,
+                    name = name
+                )
+            )
+            
+            if (response.isSuccessful) {
+                Log.d(TAG, "Channel created successfully: Id: $nanoId, Name: $name, DeviceId: $deviceId")
+                saveIvsValues(nanoId)
+                true
+            } else {
+                Log.e(TAG, "Failed to create channel: ${response.code()} - ${response.message()}")
+                false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error creating channel: ${e.message}", e)
+            Toast.makeText(requireContext(), "Error creating streaming channel", Toast.LENGTH_SHORT).show()
+            false
         }
     }
 
@@ -1240,6 +1287,27 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     return@launch
                 }
 
+                deviceId = DeviceIdentityDataSource(requireContext()).getDeviceId()
+                //deviceId = "wbmRzaEKb9AvWAs3BCGda"
+                var channelCreated = true
+                if(!hasStoredIvsChannelId()){
+                    channelCreated = createChannel()
+                }
+
+                if (channelCreated) {
+                    val channelId = getStoredIvsChannelId()
+                    Log.e(TAG, "Channel Exists: ${channelId}")
+                    if (channelId != null) {
+                        requestIvsCredentials(channelId)
+                    } else {
+                        Log.e(TAG, "ERROR: channelId es null después de createChannel")
+                        Toast.makeText(requireContext(), "Error: No se pudo obtener el ID del canal", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    Log.e(TAG, "ERROR: No se pudo crear el canal")
+                    Toast.makeText(requireContext(), "Error: No se pudo crear el canal de streaming", Toast.LENGTH_SHORT).show()
+                }
+                
                 var documentId: String? = null
                 var backendResult: NetworkResult<Unit>? = null
                 // Check if the detected object is a pistol or knife to set incident active
@@ -1251,14 +1319,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     viewModel.setIncidentActive(true)
                     viewModel.stopLoopRecordingAndPersist()
 
-                    documentId = firebaseAlertService.sendAlert(detectionResult)
+                    //documentId = firebaseAlertService.sendAlert(detectionResult)
 
                     // Marcar que se envió una alerta para activar el temporizador
                     viewModel.markAlertSent()
-                }
-
-                if(!hasStoredIvsChannelId()){
-                    requestNewChannel()
                 }
 
                 backendResult = wasiBackendIntegrationService.reportDetectionAnomaly(
@@ -1316,27 +1380,27 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         }
     }
 
-    private fun requestIvsCredentials(channelId: String?, ingestUrl: String?){
+    private fun requestIvsCredentials(channelId: String?){
         lifecycleScope.launch {
             try {
-                if (channelId.isNullOrEmpty() || ingestUrl.isNullOrEmpty()) {
-                    Log.e(TAG, "No hay canal IVS almacenado. Crea un canal primero.")
+                if (channelId.isNullOrEmpty()) {
+                    Log.e(TAG, "channelId es nulo o vacío")
                     return@launch
                 }
-
+                
                 val apiResponse = withContext(Dispatchers.IO) {
                     streamingRepository.getChannelCredentials(channelId)
                 }
-
+                
                 if (apiResponse.isSuccessful) {
                     val channelData = apiResponse.body()
                     if (channelData != null) {
                         val streamKey = channelData.streamKey
                         val status = channelData.status
-
-
-                        handleIvsCredentials(ingestUrl, streamKey, status)
-
+                        val ingestUrl = channelData.ingestUrl
+                        val playbackUrl = channelData.playbackUrl
+                        deviceId = wasiBackendIntegrationService.obtainDeviceId()
+                        handleIvsCredentials(ingestUrl, streamKey, status, playbackUrl, deviceId)
                     } else {
                         Log.e(TAG, "Respuesta vacía del servidor")
                     }
@@ -1355,10 +1419,16 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     /**
      * Maneja las credenciales IVS obtenidas
      */
-    private fun handleIvsCredentials(ingestUrl: String, streamKey: String, status: String) {
+    private suspend fun handleIvsCredentials(ingestUrl: String, streamKey: String, status: String, playbackUrl: String, deviceId: String) {
+        val threadId = getNanoUuid21()
+        Log.e(TAG, "☢️☢️IVS Channel Credentials: ingestUrl=$ingestUrl, streamKey=$streamKey, threadId=$threadId ,status=$status, playbackUrl=$playbackUrl")
+        streamLink = playbackUrl
         when (status) {
-            "STREAMING" -> {
+            "AVAILABLE" -> {
                 val finalURL = "rtmps://${ingestUrl}:443/app/"
+                //streamingRepository.startedStreamingChannel("wbmRzaEKb9AvWAs3BCGda","DrHMBzsIh0sR27a3mt8Wx")
+                streamingRepository.startedStreamingChannel(deviceId,threadId)
+                //broadcastManager.setCredentials("rtmps://2041c88a30de.global-contribute.live-video.net:443/app/","sk_us-east-1_RhSLG3ES98Zb_MivRT07l0xcHdULIVrCZ7p9lw0fn7l")
                 broadcastManager.setCredentials(finalURL,streamKey)
                 broadcastManager.connect()
                 // Iniciar contador de minutos para finalizar transmisión automáticamente
@@ -1371,6 +1441,19 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 // Canal en otro estado
             }
         }
+    }
+
+    private fun getNanoUuid21(): String {
+        val alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        val size = 21
+        val random = SecureRandom()
+        val id = StringBuilder()
+
+        for (i in 0 until size) {
+            val index = random.nextInt(alphabet.length)
+            id.append(alphabet[index])
+        }
+        return id.toString()
     }
 
     /**
@@ -1433,37 +1516,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         }
     }
 
-    private suspend fun requestNewChannel() {
-        // ====== NUEVO: Crear canal en backend via Retrofit ======
-        try {
 
-            val nanoId = NanoIdGenerator.randomNanoId(21)
-            var deviceId = firebaseAlertService.getDeviceId()
-            deviceId = "$deviceId-wzyx"
-            val name = "Canal ${Build.MODEL}"
-
-            // Hacer petición en contexto IO
-            val apiResponse: Response<ResponseBody> = withContext(Dispatchers.IO) {
-                val req = StreamingChannelRequest(
-                    id = nanoId,
-                    deviceId = deviceId,
-                    name = name
-                )
-                streamingRepository.createChannel(req)
-            }
-
-            if (apiResponse.isSuccessful) {
-                saveIvsValues(nanoId)
-                val bodyStr = apiResponse.body()?.string()
-
-            } else {
-                val err = apiResponse.errorBody()?.string()
-                Log.e(TAG, "Failed to create streaming channel: code=${apiResponse.code()} error=$err")
-            }
-        } catch (ex: Exception) {
-            Log.e(TAG, "Error creating streaming channel: ${ex.message}", ex)
-        }
-    }
 
     /**
      * Update detection status UI based on current detection state
@@ -1806,16 +1859,10 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 //putLong("channel_created_at", System.currentTimeMillis())
                 apply()
             }
+            Log.e(TAG, "IVS Channel ID saved: $channelId")
         } catch (e: Exception) {
             Log.e(TAG, "Error saving IVS Channel ID: ${e.message}", e)
         }
-    }
-    /**
-     * Checks if there's a stored IVS channel ID
-     * @return true if channel ID exists, false otherwise
-     */
-    fun hasStoredIvsChannelId(): Boolean {
-        return getStoredIvsChannelId() != null
     }
 
     /**
@@ -1831,6 +1878,15 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             null
         }
     }
+
+    /**
+     * Checks if there's a stored IVS channel ID
+     * @return true if channel ID exists, false otherwise
+     */
+    fun hasStoredIvsChannelId(): Boolean {
+        return getStoredIvsChannelId() != null
+    }
+
 
 
     /**

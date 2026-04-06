@@ -148,12 +148,12 @@ class RabbitManager {
         when {
             json.contains("monitoring.streaming_channel.streaming_started") -> {
                 Log.i(TAG, "Evento de streaming iniciado detectado - ID: $channelId")
-                onStreamingStarted(json, channelId)
+                startStreamEvent(json, channelId)
             }
 
             json.contains("monitoring.streaming_channel.streaming_stopped") -> {
                 Log.i(TAG, "Evento de streaming detenido detectado")
-                onStreamingStopped(json)
+                stopStreamEvent(json)
             }
             
             else -> {
@@ -162,7 +162,7 @@ class RabbitManager {
         }
     }
 
-    private fun onStreamingStarted(json: String, channelId: String?) {
+    private fun startStreamEvent(json: String, channelId: String?) {
         val ingest = extract(json, "ingestUrl")
         val playback = extract(json, "playbackUrl")
         // Notificar al listener (ViewModel)
@@ -170,7 +170,7 @@ class RabbitManager {
         Log.i(TAG, "Iniciando streaming - ID: $channelId, ingest: $ingest, playback: $playback")
     }
 
-    private fun onStreamingStopped(json: String) {
+    private fun stopStreamEvent(json: String) {
         Log.i(TAG, "Deteniendo streaming")
         stopStreaming()
     }

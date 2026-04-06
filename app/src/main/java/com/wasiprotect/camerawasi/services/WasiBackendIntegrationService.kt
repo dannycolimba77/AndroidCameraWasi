@@ -111,6 +111,10 @@ class WasiBackendIntegrationService(context: Context) {
         }
     }
 
+    fun obtainDeviceId(): String {
+        return identityDataSource.getDeviceId()
+    }
+
     suspend fun reportDetectionAnomaly(detectedObject: String): NetworkResult<Unit> {
         Log.d(TAG, "🔍 [ANOMALY] Starting reportDetectionAnomaly for: $detectedObject")
         
