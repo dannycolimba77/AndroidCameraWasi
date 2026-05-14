@@ -1,6 +1,6 @@
 # WasiCamara (AndroidCameraWasi)
 
-> Aplicación Android de cámara con modelos de IA on-device para detección en tiempo real de amenazas a la seguridad ciudadana — armas (YOLOv11), posturas (MLKit Pose) y gritos (YAMNet).
+> Aplicación Android de cámara con modelos de IA on-device para detección en tiempo real de posturas de peligro y gritos de ayuda — alertas automáticas, transmisión en vivo y almacenamiento de evidencias.
 
 [![Android](https://img.shields.io/badge/Android-CameraX-3DDC84?logo=android)](https://developer.android.com/jetpack/androidx/releases/camera)
 [![TensorFlow Lite](https://img.shields.io/badge/TFLite-2.16.1-FF6F00?logo=tensorflow)](https://www.tensorflow.org/lite)
@@ -25,7 +25,7 @@
 
 ## Descripción
 
-**WasiCamara** (repositorio `AndroidCameraWasi`) es una aplicación Android de cámara que utiliza inteligencia artificial para detectar armas, personas y posturas de peligro en tiempo real. El sistema automatiza la respuesta ante incidentes mediante la generación de alertas, transmisión de video en vivo y almacenamiento de evidencias en la nube, gestionando todo el flujo desde la detección hasta el reporte del evento.
+**WasiCamara** (repositorio `AndroidCameraWasi`) es una aplicación Android de cámara que utiliza inteligencia artificial para detectar posturas de peligro y gritos de ayuda en tiempo real. El sistema automatiza la respuesta ante incidentes mediante la generación de alertas, transmisión de video en vivo y almacenamiento de evidencias en la nube, gestionando todo el flujo desde la detección hasta el reporte del evento.
 
 - **Repositorio:** `github.com/WasiProtect/AndroidCameraWasi`
 - **Rama:** `danny_branch`
@@ -35,25 +35,24 @@
 
 ## Stack tecnológico
 
-| Categoría             | Tecnología                                |
-|-----------------------|-------------------------------------------|
-| Lenguaje              | Kotlin / Java                             |
-| Plataforma            | Android (Jetpack CameraX)                 |
-| Inferencia local      | TensorFlow Lite 2.16.1                    |
-| Modelo de visión      | YOLOv11 Nano (fine-tuned)                 |
-| Modelo de audio       | YAMNet (fine-tuned, clasificación de gritos) |
-| Modelo de pose        | Google ML Kit Pose Detection 18.0.0-beta5 |
-| Agente validador      | Google Generative AI (Gemini 0.9.0)       |
-| Streaming en vivo     | Amazon IVS Broadcast 1.38.0               |
-| Mensajería            | RabbitMQ AMQP Client (Java) 5.21.0        |
-| Cliente HTTP          | Retrofit 2.9.0 + OkHttp 4.12.0            |
-| Servicios AWS         | Amplify Framework 2.30.0 (Auth + Storage) |
+| Categoría             | Tecnología                                    |
+|-----------------------|-----------------------------------------------|
+| Lenguaje              | Kotlin / Java                                 |
+| Plataforma            | Android (Jetpack CameraX)                     |
+| Inferencia local      | TensorFlow Lite 2.16.1                        |
+| Modelo de audio       | YAMNet (fine-tuned, clasificación de gritos)  |
+| Modelo de pose        | Google ML Kit Pose Detection 18.0.0-beta5     |
+| Agente validador      | Google Generative AI (Gemini 0.9.0)           |
+| Streaming en vivo     | Amazon IVS Broadcast 1.38.0                   |
+| Mensajería            | RabbitMQ AMQP Client (Java) 5.21.0            |
+| Cliente HTTP          | Retrofit 2.9.0 + OkHttp 4.12.0                |
+| Servicios AWS         | Amplify Framework 2.30.0 (Auth + Storage)     |
 
 ---
 
 ## Arquitectura y diseño
 
-El aplicativo utiliza una **arquitectura de capas (Clean Architecture)** que separa la interfaz de usuario, la lógica de negocio y el manejo de datos. Su núcleo es un motor de procesamiento de video en tiempo real que ejecuta una cadena de inteligencia artificial para detectar personas, armas y audio.
+El aplicativo utiliza una **arquitectura de capas (Clean Architecture)** que separa la interfaz de usuario, la lógica de negocio y el manejo de datos. Su núcleo es un motor de procesamiento de video y audio en tiempo real que ejecuta una cadena de inteligencia artificial para detectar personas, posturas de peligro y eventos acústicos relevantes.
 
 Una vez confirmada una amenaza mediante el uso de un agente intermedio de Inteligencia Artificial (Gemini), la aplicación coordina automáticamente tres acciones:
 
@@ -65,17 +64,12 @@ Una vez confirmada una amenaza mediante el uso de un agente intermedio de Inteli
 
 ## Modelos de IA
 
-### A. Modelo de Detección de Armas (Objetos)
+### A. Detección de posturas (MLKit)
 
-- **Arquitectura:** YOLOv11 Nano
-- **Clases:** `guns`, `knife` (armas de fuego y armas blancas)
-- **Entrenamiento:** Fine-tuning en [Ultralytics Hub](https://hub.ultralytics.com/) sobre modelo pre-entrenado.
-- **Dataset:** ~12,000 imágenes etiquetadas de Roboflow:
-  - [Guns_n_knives](https://universe.roboflow.com/)
-  - [Knife-detection](https://universe.roboflow.com/)
-  - [Violence-weapon-detection](https://universe.roboflow.com/)
-- **Métrica:** mAP **0.84**
-- **Implementación:** Exportado a `.tflite` (TensorFlow Lite) para inferencia local on-device, garantizando privacidad y funcionamiento sin dependencia de conexión a internet.
+- **Componente:** [Google ML Kit Pose Detection](https://developers.google.com/ml-kit/vision/pose-detection)
+- **Procesamiento:** Local en dispositivo.
+- **Uso:** Identificación de posturas de peligro asociadas a situaciones de inseguridad.
+- **Licencia:** Google Terms of Service / Apache-2.0.
 
 ### B. Clasificación de Audio (Detección de Gritos)
 
@@ -83,12 +77,13 @@ Una vez confirmada una amenaza mediante el uso de un agente intermedio de Inteli
 - **Salida:** Distingue entre gritos humanos de ayuda y sonidos ambientales urbanos.
 - **Dataset:** [Audio Dataset of Scream and Non-Scream](https://www.kaggle.com/) (Kaggle).
 - **Implementación:** Inferencia local continua vía TensorFlow Lite, analizando el flujo de audio del entorno sin envío a servidores externos.
+- **Licencia base:** Apache-2.0.
 
-### C. Detección de Posturas (MLKit)
+### C. Agente validador (Gemini)
 
-- **Componente:** [Google ML Kit Pose Detection](https://developers.google.com/ml-kit/vision/pose-detection)
-- **Procesamiento:** Local en dispositivo.
-- **Uso:** Identificación de posturas de peligro asociadas a situaciones de inseguridad.
+- **Componente:** [Google Generative AI (Gemini)](https://ai.google.dev/) v0.9.0.
+- **Uso:** Validación final de las alertas detectadas por los modelos locales antes de disparar el flujo de respuesta.
+- **Licencia:** Apache-2.0 (cliente SDK); el uso de la API se rige por los Términos de Google AI / Gemini API.
 
 ---
 
@@ -127,7 +122,7 @@ La aplicación se comunica con `wasiprotect-backend` (Railway) mediante una inte
 - **JDK** 17 o superior
 - Cuenta AWS con servicios IVS, S3 y Cognito habilitados
 - Backend `wasiprotect-backend` accesible
-- Modelos `.tflite` de YOLOv11 y YAMNet ubicados en `app/src/main/assets/`
+- Modelo `.tflite` de YAMNet ubicado en `app/src/main/assets/`
 
 ---
 
@@ -166,11 +161,10 @@ GEMINI_API_KEY=...
 
 ## Licencias de terceros (Open Source Notices)
 
-Este proyecto utiliza librerías de código abierto. Las siguientes dependencias requieren atribución conforme a sus licencias (Apache-2.0, MIT, MPL-2.0). Se preservan los avisos de copyright originales.
+Este proyecto utiliza librerías de código abierto. Todas las dependencias incluidas están bajo licencias permisivas (Apache-2.0, MIT, MPL-2.0) compatibles con uso comercial cerrado. Se preservan los avisos de copyright originales.
 
 ### Inteligencia artificial y modelos
 
-- [YOLOv11](https://github.com/ultralytics/ultralytics) — AGPL-3.0 / Enterprise (Ultralytics)
 - [TensorFlow Lite](https://www.tensorflow.org/lite) — Apache-2.0
 - [Google Generative AI (Gemini)](https://ai.google.dev/) — Apache-2.0
 - [Google ML Kit Pose Detection](https://developers.google.com/ml-kit/vision/pose-detection) — Google Terms of Service / Apache-2.0
@@ -198,19 +192,18 @@ Este proyecto utiliza librerías de código abierto. Las siguientes dependencias
 
 - [Amazon Interactive Video Service (IVS)](https://aws.amazon.com/ivs/) — Términos de AWS
 - [Google AI / Gemini API](https://ai.google.dev/) — Términos de Google AI
-- [Ultralytics Hub](https://hub.ultralytics.com/) — Términos de Ultralytics
 
 ### Notas legales
 
-- **YOLOv11 — PUNTO CRÍTICO:** La versión Open Source se distribuye bajo [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html), una licencia copyleft fuerte que puede obligar a la liberación pública del código fuente del producto si se distribuye u ofrece como servicio. Para uso comercial privado, este proyecto contempla la transición a una [Licencia Enterprise (Comercial)](https://www.ultralytics.com/license) del proveedor Ultralytics.
 - Las dependencias bajo **Apache-2.0** requieren preservar avisos de copyright y, cuando aplique, el archivo `NOTICE` en distribuciones binarias.
 - **Amazon IVS Broadcast SDK** es código propietario de AWS; su uso comercial está sujeto a los [Términos de Servicio de AWS](https://aws.amazon.com/service-terms/) y al SLA correspondiente.
+- El aplicativo **NO incorpora dependencias bajo licencias copyleft fuertes (GPL / AGPL / LGPL)** que pudieran obligar a la divulgación pública del código fuente. La arquitectura de detección se construye exclusivamente sobre componentes con licencias permisivas (Apache-2.0, MIT) para salvaguardar la propiedad intelectual del titular.
 
 ---
 
-## Modelos de IA propios
+## Modelo de IA propio
 
-Los pesos resultantes del fine-tuning de YOLOv11 (detección de armas) y YAMNet (clasificación de gritos) son activos del titular (**© 2025 WasiProtect**). Se distribuyen empaquetados como archivos `.tflite` para inferencia local en el dispositivo, garantizando privacidad e independencia de internet.
+Los pesos resultantes del fine-tuning de YAMNet (clasificación acústica de gritos) son activos del titular (**© 2025 WasiProtect**). Se distribuyen empaquetados como archivo `.tflite` para inferencia local en el dispositivo, garantizando privacidad e independencia de internet.
 
 ---
 
@@ -218,4 +211,4 @@ Los pesos resultantes del fine-tuning de YOLOv11 (detección de armas) y YAMNet 
 
 © 2025 WasiProtect. Todos los derechos reservados. Código propietario.
 
-La aplicación AndroidCameraWasi (código fuente del cliente, modelos `.tflite` propios y diseño del flujo de respuesta) son propiedad intelectual de WasiProtect. Su uso, distribución o modificación requiere autorización expresa del titular.
+La aplicación AndroidCameraWasi (código fuente del cliente, modelo `.tflite` propio y diseño del flujo de respuesta) son propiedad intelectual de WasiProtect. Su uso, distribución o modificación requiere autorización expresa del titular.
