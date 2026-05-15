@@ -40,6 +40,6 @@ class DeviceIdentityDataSource(context: Context) {
 
     companion object {
         private const val NANO_ID_SIZE = 21
-        private val NANO_ALPHABET = "_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".toCharArray()
+        private val NANO_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".toCharArray()
     }
 }

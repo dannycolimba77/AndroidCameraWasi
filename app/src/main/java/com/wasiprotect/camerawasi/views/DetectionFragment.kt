@@ -176,6 +176,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     private lateinit var rabbitManager: RabbitManager
     private lateinit var deviceId: String
     private var streamLink = ""
+    private var currentThreatId: String? = null
+    private var currentChannelId: String? = null
 
     private val detectorListener = object : BaseDetectorHelper.DetectorListener {
         override fun onEmpty(detectorType: BaseDetectorHelper.DetectorType) {
@@ -1292,26 +1294,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 }
 
                 deviceId = DeviceIdentityDataSource(requireContext()).getDeviceId()
-                //deviceId = "wbmRzaEKb9AvWAs3BCGda"
-                var channelCreated = true
-                if(!hasStoredIvsChannelId()){
-                    channelCreated = createChannel()
-                }
+                Log.e(TAG, "Device ID: $deviceId")
+                requestIvsCredentials(deviceId)
 
-                if (channelCreated) {
-                    val channelId = getStoredIvsChannelId()
-                    Log.e(TAG, "Channel Exists: ${channelId}")
-                    if (channelId != null) {
-                        requestIvsCredentials(channelId)
-                    } else {
-                        Log.e(TAG, "ERROR: channelId es null después de createChannel")
-                        Toast.makeText(requireContext(), "Error: No se pudo obtener el ID del canal", Toast.LENGTH_SHORT).show()
-                    }
-                } else {
-                    Log.e(TAG, "ERROR: No se pudo crear el canal")
-                    Toast.makeText(requireContext(), "Error: No se pudo crear el canal de streaming", Toast.LENGTH_SHORT).show()
-                }
-                
                 var documentId: String? = null
                 var backendResult: NetworkResult<Unit>? = null
                 // Check if the detected object is a pistol or knife to set incident active
@@ -1323,7 +1308,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     viewModel.setIncidentActive(true)
                     viewModel.stopLoopRecordingAndPersist()
 
-                    //documentId = firebaseAlertService.sendAlert(detectionResult)
+                    documentId = firebaseAlertService.sendAlert(detectionResult)
 
                     // Marcar que se envió una alerta para activar el temporizador
                     viewModel.markAlertSent()
@@ -1403,8 +1388,8 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                         val status = channelData.status
                         val ingestUrl = channelData.ingestUrl
                         val playbackUrl = channelData.playbackUrl
-                        deviceId = wasiBackendIntegrationService.obtainDeviceId()
-                        handleIvsCredentials(ingestUrl, streamKey, status, playbackUrl, deviceId)
+                        //deviceId = wasiBackendIntegrationService.obtainDeviceId()
+                        handleIvsCredentials(ingestUrl, streamKey, status, playbackUrl, channelId)
                     } else {
                         Log.e(TAG, "Respuesta vacía del servidor")
                     }
@@ -1423,18 +1408,22 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     /**
      * Maneja las credenciales IVS obtenidas
      */
-    private suspend fun handleIvsCredentials(ingestUrl: String, streamKey: String, status: String, playbackUrl: String, deviceId: String) {
+    private suspend fun handleIvsCredentials(ingestUrl: String, streamKey: String, status: String, playbackUrl: String, channelId: String) {
         val threadId = getNanoUuid21()
+        currentThreatId = threadId
+        currentChannelId = channelId
         Log.e(TAG, "☢️☢️IVS Channel Credentials: ingestUrl=$ingestUrl, streamKey=$streamKey, threadId=$threadId ,status=$status, playbackUrl=$playbackUrl")
         streamLink = playbackUrl
         when (status) {
             "AVAILABLE" -> {
                 val finalURL = "rtmps://${ingestUrl}:443/app/"
-                //streamingRepository.startedStreamingChannel("wbmRzaEKb9AvWAs3BCGda","DrHMBzsIh0sR27a3mt8Wx")
-                streamingRepository.startedStreamingChannel(deviceId,threadId)
-                //broadcastManager.setCredentials("rtmps://2041c88a30de.global-contribute.live-video.net:443/app/","sk_us-east-1_RhSLG3ES98Zb_MivRT07l0xcHdULIVrCZ7p9lw0fn7l")
+                streamingRepository.startedStreamingChannel(this@DetectionFragment.deviceId, threadId)
                 broadcastManager.setCredentials(finalURL,streamKey)
                 broadcastManager.connect()
+                
+                // Notificar a RabbitMQ el inicio del stream
+                rabbitManager.notifyStreamStarted(channelId, ingestUrl, playbackUrl)
+                
                 // Iniciar contador de minutos para finalizar transmisión automáticamente
                 timerToStopStream(5L)
             }
@@ -1491,6 +1480,27 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             if (broadcastManager.isStreaming()) {
                 broadcastManager.disconnect()
             }
+            // Notificar a RabbitMQ que el stream se detuvo
+            currentChannelId?.let { channelId ->
+                rabbitManager.notifyStreamStopped(channelId)
+            }
+            
+            // Notificar al backend sobre la detención
+            currentThreatId?.let { threatId ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        val response = streamingRepository.stoppedStreamingChannel(deviceId, threatId)
+                        if (response.isSuccessful) {
+                            Log.i(TAG, "Notificado al backend detención del stream (threatId: $threatId)")
+                        } else {
+                            Log.e(TAG, "Error del backend al detener stream: ${response.code()}")
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Excepción notificando al backend detención del stream", e)
+                    }
+                }
+            }
+            currentThreatId = null
         } catch (e: Exception) {
             Log.e(TAG, "Error al detener transmisión IVS: ${e.message}", e)
         } finally {

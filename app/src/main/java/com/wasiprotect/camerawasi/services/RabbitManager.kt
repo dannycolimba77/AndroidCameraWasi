@@ -18,6 +18,9 @@ class RabbitManager {
 
     private var serviceJob: Job? = null
     var streamingEventListener: StreamingEventListener? = null
+    private var activeChannel: Channel? = null
+    private var currentDeviceId: String? = null
+
     fun startService() {
         Log.d(TAG, "Solicitando inicio del servicio RabbitMQ...")
         serviceJob = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -36,7 +39,7 @@ class RabbitManager {
     }
 
     suspend fun initService() = withContext(Dispatchers.IO) {
-        val deviceId = System.getenv("DEVICE_ID") ?: "wbmRzaEKb9AvWAs3BCGda"
+        val deviceId = System.getenv("DEVICE_ID") ?: "rFFKJ3va53N3Arjfp0sbb"
         val amqpUrl = System.getenv("RABBITMQ_URL")
             ?: "amqp://ZoRQS0HufNg1IkYR:4fytmMUd8_4tbeIF5cqSWi2irYw64U5j@ballast.proxy.rlwy.net:11254"
 
@@ -48,11 +51,12 @@ class RabbitManager {
 
         try {
             val connection = createConnection(amqpUrl, deviceId)
-            val channel = connection.createChannel()
+            activeChannel = connection.createChannel()
+            currentDeviceId = deviceId
 
-            val queue = createTemporaryQueue(channel, exchange)
+            val queue = createTemporaryQueue(activeChannel!!, exchange)
 
-            listen(channel, queue, deviceId)
+            listen(activeChannel!!, queue, deviceId)
 
             Log.i(TAG, "Servicio RabbitMQ iniciado correctamente - Escuchando eventos...")
 
@@ -226,5 +230,69 @@ class RabbitManager {
 
         Log.d(TAG, "Valor de '$key' extraído de attributes: $result")
         return result
+    }
+
+    fun notifyStreamStarted(channelId: String, ingestUrl: String, playbackUrl: String) {
+        val deviceId = currentDeviceId ?: return
+        val channel = activeChannel
+
+        if (channel != null && channel.isOpen) {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val exchange = "domain_events"
+                    val routingKey = "monitoring.streaming_channel.streaming_started"
+                    
+                    val message = """
+                        {
+                            "type": "monitoring.streaming_channel.streaming_started",
+                            "deviceId": "$deviceId",
+                            "attributes": {
+                                "id": "$channelId",
+                                "ingestUrl": "$ingestUrl",
+                                "playbackUrl": "$playbackUrl"
+                            }
+                        }
+                    """.trimIndent()
+                    
+                    channel.basicPublish(exchange, routingKey, null, message.toByteArray())
+                    Log.i(TAG, "Notificación publicada a RabbitMQ: ingest=$ingestUrl, playback=$playbackUrl")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error publicando notificación a RabbitMQ", e)
+                }
+            }
+        } else {
+            Log.w(TAG, "No se puede publicar porque el canal de RabbitMQ no está abierto")
+        }
+    }
+
+    fun notifyStreamStopped(channelId: String) {
+        val deviceId = currentDeviceId ?: return
+        val channel = activeChannel
+
+        if (channel != null && channel.isOpen) {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val exchange = "domain_events"
+                    val routingKey = "monitoring.streaming_channel.streaming_stopped"
+                    
+                    val message = """
+                        {
+                            "type": "monitoring.streaming_channel.streaming_stopped",
+                            "deviceId": "$deviceId",
+                            "attributes": {
+                                "id": "$channelId"
+                            }
+                        }
+                    """.trimIndent()
+                    
+                    channel.basicPublish(exchange, routingKey, null, message.toByteArray())
+                    Log.i(TAG, "Notificación publicada a RabbitMQ: stream_stopped para channelId=$channelId")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error publicando notificación de stop a RabbitMQ", e)
+                }
+            }
+        } else {
+            Log.w(TAG, "No se puede publicar el stop porque el canal de RabbitMQ no está abierto")
+        }
     }
 }
