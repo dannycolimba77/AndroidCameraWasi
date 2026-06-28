@@ -83,6 +83,11 @@ import com.wasiprotect.camerawasi.data.local.DeviceIdentityDataSource
 import com.wasiprotect.camerawasi.repo.StreamingChannelRequest
 import com.wasiprotect.camerawasi.repo.StreamingRepository
 import com.wasiprotect.camerawasi.services.RabbitManager
+import com.wasiprotect.camerawasi.detection.audio.AudioClassifierHelper
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import kotlinx.coroutines.Job
 import com.wasiprotect.camerawasi.utils.NanoIdGenerator
 import com.wasiprotect.camerawasi.viewmodel.StreamingEvent
 import okhttp3.ResponseBody
@@ -179,6 +184,15 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     private var currentThreatId: String? = null
     private var currentChannelId: String? = null
 
+    // ==================== Audio Classification ====================
+    // *dlt private var audioClassifierHelper: AudioClassifierHelper? = null
+    // *dlt private var audioRecord: AudioRecord? = null
+    // *dlt private var isAudioRecording = false
+    // *dlt private var audioJob: Job? = null
+    // *dlt private val MODEL_INPUT_SIZE = 15600
+    // Variable para controlar la frecuencia del Toast y evitar spam en pantalla
+    private var lastToastTime: Long = 0
+
     private val detectorListener = object : BaseDetectorHelper.DetectorListener {
         override fun onEmpty(detectorType: BaseDetectorHelper.DetectorType) {
             if (isAdded && activity != null) {
@@ -269,8 +283,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
 
     // ==================== Video Recording ====================
     
-    private var videoIncidentManager: VideoIncidentManager? = null
-
+    // *dlt private var videoIncidentManager: VideoIncidentManager? = null
     // ==================== Frame Processing ====================
     
     private var frameCount = 0
@@ -335,9 +348,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         /*recordHandler.removeCallbacksAndMessages(null)
         mediaRecorder?.release()
         mediaRecorder = null*/
-        videoIncidentManager?.cleanup()
-        cameraBound = false
+        // *dlt videoIncidentManager?.cleanup()        cameraBound = false
         broadcastManager.release()
+        // *dlt stopAudioDetection()
 
         // Limpiar timer de transmisión IVS
         ivsStreamingTimer?.cancel()
@@ -446,8 +459,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         viewModel.initServiceB2()
-        createVideoIncidentManager()
-
+        // *dlt setupAudioClassifier()
+        // *dlt startAudioDetection()
+        startScreamDetectionService()
         _graphicPoseOverlay = detectionBinding.graphicOverlay
 
         val options = PoseDetectorOptions.Builder()
@@ -490,7 +504,60 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         }
     }
 
+    private fun startScreamDetectionService() {
+        val intent = android.content.Intent(requireContext(), com.wasiprotect.camerawasi.services.ScreamDetectionService::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            requireContext().startForegroundService(intent)
+        } else {
+            requireContext().startService(intent)
+        }
+
+        lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                com.wasiprotect.camerawasi.services.ScreamDetectionService.detectionScore.collect { score ->
+                    updateAudioUi(score)
+                }
+            }
+        }
+    }
+
+    private fun updateAudioUi(score: Float) {
+        val percentage = (score * 100).toInt()
+        try {
+            _detectionBinding?.audioProgress?.progress = percentage
+            if (score > 0.80f) {
+                _detectionBinding?.audioStatusText?.text = "¡GRITO DETECTADO! ($percentage%)"
+                _detectionBinding?.audioProgress?.progressTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.RED)
+                val currentTime = System.currentTimeMillis()
+                if (currentTime - lastToastTime > 3000) {
+                    android.widget.Toast.makeText(requireContext(), "Alerta grito", android.widget.Toast.LENGTH_SHORT).show()
+                    lastToastTime = currentTime
+                }
+            } else {
+                _detectionBinding?.audioStatusText?.text = "Audio: Escuchando ($percentage%)"
+                _detectionBinding?.audioProgress?.progressTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#03DAC5"))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al actualizar la UI: ${e.message}")
+        }
+    }
+
+    /* *dlt 
+    private fun setupAudioClassifier() {
+        // ...
+    }
+
+    private fun startAudioDetection() {
+        // ...
+    }
+
+    private fun stopAudioDetection() {
+        // ...
+    }
+    */
+
     private fun createVideoIncidentManager() {
+        /* *dlt 
         val backblazeService = BackblazeService()
         videoIncidentManager = VideoIncidentManager(
             context = requireContext(),
@@ -521,6 +588,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         } catch (e: Exception) {
             Log.w(TAG, "viewModel.setVideoIncidentManager failed: ${e.message}")
         }
+        */
     }
 
     private fun uploadCompressedVideo(compressedFile: File) {
@@ -579,6 +647,9 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     "Incident active: Sending evidence frames",
                     Toast.LENGTH_SHORT
                 ).show()
+                // *dlt stopAudioDetection()
+            } else {
+
             }
         }
         viewModel.handsUpAlert.observe(viewLifecycleOwner) { isHandsUpDetected ->
@@ -864,6 +935,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
     }
 
     private fun tryStartVideoRecording() {
+        /* *dlt
         if (videoIncidentManager == null) {
             return
         }
@@ -880,6 +952,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                 Log.e(TAG, "Error starting video recording: ${e.message}", e)
             }
         }
+        */
     }
 
     /**
@@ -940,8 +1013,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             // *dlt .setTargetRotation(detectionBinding.viewFinder.display.rotation)
             .build()
 
-        val videoCapture = videoIncidentManager?.setupVideoCapture()
-
+        // *dlt val videoCapture = videoIncidentManager?.setupVideoCapture()
         imageAnalyzer = ImageAnalysis.Builder()
             // *dlt .setTargetAspectRatio(AspectRatio.RATIO_4_3)
             // *dlt .setTargetRotation(detectionBinding.viewFinder.display.rotation)
@@ -955,7 +1027,6 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
                     if (!::bitmapBuffer.isInitialized) {
                         bitmapBuffer = createBitmap(image.width, image.height)
                         frameRotation = image.imageInfo.rotationDegrees
-                        Log.e(TAG, "Rotation: $frameRotation")
                         // Para rotaciones de 90/270 el sistema intercambia ancho/alto.
                         if (frameRotation == 90 || frameRotation == 270) {
                             _graphicPoseOverlay!!.setImageSourceInfo(image.height, image.width, false)
@@ -1016,8 +1087,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
             }
 
             imageAnalyzer?.let { useCases.add(it) }
-            videoCapture?.let { useCases.add(it) }
-
+            // *dlt videoCapture?.let { useCases.add(it) }
             cameraProvider.unbindAll()
             camera = cameraProvider.bindToLifecycle(
                 this,
@@ -1631,9 +1701,11 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         if (saveVideoOnDevice) return
         saveVideoOnDevice = true
 
+        /* *dlt
         if (videoIncidentManager == null) {
             createVideoIncidentManager()
         }
+        */
         bindCameraUseCases()
         tryStartVideoRecording()
     }
@@ -1646,6 +1718,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         } catch (e: Exception) {
             // ...existing code...
         }
+        /* *dlt
         try {
             videoIncidentManager?.cleanup()
         } catch (e: Exception) {
@@ -1653,6 +1726,7 @@ class DetectionFragment : Fragment(), PersonDetectorHelper.DetectorListener, Bro
         } finally {
             videoIncidentManager = null
         }
+        */
         bindCameraUseCases()
     }
 
